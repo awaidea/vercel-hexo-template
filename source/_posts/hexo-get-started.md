@@ -22,7 +22,7 @@ tags:
 title: 不妨用Hexo搭个Blog？
 top_img: null
 type: null
-updated: '2026-07-29T17:36:28.476+08:00'
+updated: '2026-07-29T17:37:09.657+08:00'
 ---
 ## What's this?
 
