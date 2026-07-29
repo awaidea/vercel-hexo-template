@@ -22,7 +22,7 @@ tags:
 title: 不妨用Hexo搭个Blog？
 top_img: null
 type: null
-updated: '2026-07-27T13:45:47.975+08:00'
+updated: '2026-07-29T17:30:56.063+08:00'
 ---
 ## What's this?
 
@@ -117,7 +117,7 @@ node_modules: 举个例子，如果你正在使用Butterfly主题，对于使用
 
 - 3. 安装主题
      - 前往[https://hexo.io/themes/](https://hexo.io/themes/)选择你喜欢的主题
-     - 点击主题名转至GithHub下载主题
+     - 点击主题名转至GitHub下载主题
      - 把主题文件夹解压到 `~/themes/`
      - 依据**主题**官方文档配置主题，比如[Butterfly](https://butterfly.js.org/)
 
