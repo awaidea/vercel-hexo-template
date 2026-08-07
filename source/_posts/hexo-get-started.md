@@ -6,7 +6,7 @@ categories:
 - - 建站
 comments: null
 cover: https://s4.catp.cc/2026/07/21/%E6%89%B9%E6%B3%A8%202026-07-20%20211158.png
-date: null
+date: '2026-07-27T17:51:51.416+08:00'
 description: null
 excerpt: '...'
 highlight_shrink: null
@@ -22,7 +22,7 @@ tags:
 title: 不妨用Hexo搭个Blog？
 top_img: null
 type: null
-updated: '2026-07-29T17:37:09.657+08:00'
+updated: '2026-08-07T17:54:01.645+08:00'
 ---
 ## What's this?
 
@@ -49,7 +49,7 @@ Hexo is a *“快速、简洁且高效的博客框架”*(Copied from offical si
 ### Set up
 
 1. 检查前置状态,结果参考下图
-   
+
    - npm:`npm -v`
    - Git:`git -v`
    - NodeJS:`node -v`
@@ -59,15 +59,15 @@ Hexo is a *“快速、简洁且高效的博客框架”*(Copied from offical si
    ![3.png](https://s4.catp.cc/2026/07/21/3.png)
 3. 初始化Hexo
    生成Hexo工作区：
-   
+
    ```
    hexo init <folder>
    cd <folder>
    npm install
    ```
-   
+
    构建Hexo&启动本地服务器
-   
+
    ```
    hexo cl&&hexo g&&hexo s
    ```
@@ -99,11 +99,12 @@ node_modules: 举个例子，如果你正在使用Butterfly主题，对于使用
 {% endnote %}
 
 2. 配置站点信息
-   
+
    > 官方文档[https://hexo.io/zh-cn/docs/configuration](https://hexo.io/zh-cn/docs/configuration)
-   > 
+   >
    > 不是我懒，是这字太多码起来把我的猫爪码坏了咋办，你说呢，喵~
-   
+   >
+
    截图摘要:
    ![1-1.png](https://s4.catp.cc/2026/07/21/1-1.png)
    ![1-2.png](https://s4.catp.cc/2026/07/21/1-2.png)
@@ -129,7 +130,7 @@ node_modules: 举个例子，如果你正在使用Butterfly主题，对于使用
    ![a2.png](https://s4.catp.cc/2026/07/21/a2.png)
 3. 创建本地仓库并连接至远程仓库
    执行:
-   
+
    ```
    cd /PATH/
    git init
@@ -157,8 +158,9 @@ git push origin master # 若无法上传，请现在本地Git登录你的GitHub�
 ![a6.png](https://s4.catp.cc/2026/07/21/a6.png)
 
 4. 上传资源
-   
+
    > 刚刚我们是把整个文件夹(可能)包括构建物在内的所有文件全上传了，但是构建物会影响后续站点部署，所以我们还得再加工一下
+   >
 
 执行:
 
@@ -214,6 +216,7 @@ hexo new page [name] # 新页面
    > 这里展示的是我的博客
    > ![C6.png](https://s4.catp.cc/2026/07/21/C6.png)
    > ![C7.png](https://s4.catp.cc/2026/07/21/C7.png)
+   >
 
 ---
 
@@ -230,4 +233,3 @@ EdgeCat Network 这么算下来就三岁了呢
 这时间过得可真快
 
 HURRY UP,EdgeCat！
-
