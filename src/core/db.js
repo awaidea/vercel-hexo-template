@@ -1,0 +1,374 @@
+// NekoLog / core / db.js
+// 多驱动数据访问层：node:sqlite / libsql / postgres / mysql。
+// 统一使用 `?` 占位符与反引号标识符，写入前按方言翻译；时间戳存 ISO-8601 字符串（可字典序排序）。
+
+import { DATABASE_SCHEMA, SCHEMA_VERSION } from "./schema.js";
+import { uid } from "./util.js";
+
+const PG_TYPE = { id: "VARCHAR(64)", text: "TEXT", long: "TEXT", int: "BIGINT", bool: "INTEGER", ts: "VARCHAR(32)" };
+const MYSQL_TYPE = { id: "VARCHAR(64)", text: "VARCHAR(512)", long: "LONGTEXT", int: "BIGINT", bool: "TINYINT", ts: "VARCHAR(32)" };
+const SQLITE_TYPE = { id: "TEXT", text: "TEXT", long: "TEXT", int: "INTEGER", bool: "INTEGER", ts: "TEXT" };
+
+const SCHEME_DIALECT = {
+  postgres: "pg",
+  postgresql: "pg",
+  mysql: "mysql",
+  mariadb: "mysql",
+  tidb: "mysql",
+  libsql: "libsql",
+  file: "sqlite",
+};
+
+/** 由连接串推断方言；无协议头视为本地 SQLite 文件路径 */
+export function dialectOf(input) {
+  const raw = String(input || "").trim();
+  const m = /^([a-z][a-z0-9+.-]*):\/\//i.exec(raw);
+  if (m) {
+    const scheme = m[1].toLowerCase();
+    if (SCHEME_DIALECT[scheme]) return SCHEME_DIALECT[scheme];
+    if (scheme === "http" || scheme === "https") return "libsql";
+    return "sqlite";
+  }
+  if (/^file:/i.test(raw)) return "sqlite";
+  return "sqlite";
+}
+
+/** 建立数据库连接并返回统一接口 */
+export async function createDb(cfg = {}) {
+  const dia = cfg.dialect || dialectOf(cfg.url);
+  const driver = await loadDriver(dia, cfg);
+  const db = {
+    dialect: dia,
+    driver,
+    ready: true,
+    version: 0,
+    query: (sql, params) => run(driver, dia, sql, params), // -> { rows, changes }
+    all: async (sql, params) => rows(await run(driver, dia, sql, params), dia),
+    get: async (sql, params) => rows(await run(driver, dia, sql, params), dia)[0] || null,
+    count: async (sql, params) => {
+      const r = await db.get(sql, params);
+      return Number(r?.n ?? r?.total ?? 0) || 0;
+    },
+    exec: (sql) => run(driver, dia, sql, []),
+    /** 方言感知的存在则更新 */
+    upsert: (table, row, pk) => {
+      const keys = Object.keys(row);
+      const cols = keys.map((k) => `\`${k}\``).join(", ");
+      const ph = keys.map(() => "?").join(", ");
+      const others = keys.filter((k) => k !== pk);
+      const touch = others.length ? others : [pk];
+      let sql = `INSERT INTO \`${table}\` (${cols}) VALUES (${ph})`;
+      if (dia === "mysql") {
+        sql += " ON DUPLICATE KEY UPDATE " + touch.map((k) => (k === pk ? `\`${k}\` = \`${k}\`` : `\`${k}\` = VALUES(\`${k}\`)`)).join(", ");
+      } else {
+        sql += ` ON CONFLICT (\`${pk}\`) DO UPDATE SET ` + touch.map((k) => `\`${k}\` = EXCLUDED.\`${k}\``).join(", ");
+      }
+      return run(driver, dia, sql, keys.map((k) => row[k]));
+    },
+    transaction: (fn) => withTransaction(driver, dia, fn),
+    close: () => driver.close?.(),
+  };
+  return db;
+}
+
+async function loadDriver(dialect, cfg) {
+  if (dialect === "sqlite") {
+    const { DatabaseSync } = await import("node:sqlite");
+    const file = cfg.path || cfg.url || "./data/nekolog.db";
+    await ensureDir(file);
+    const handle = new DatabaseSync(file);
+    return { kind: "sqlite", handle };
+  }
+  if (dialect === "libsql") {
+    const mod = await importEq("@libsql/client");
+    if (!mod) throw dbError("缺少依赖 @libsql/client，请先 npm i @libsql/client", 500, "missing_dependency");
+    const client = mod.createClient({ url: cfg.url, authToken: cfg.authToken || cfg.token || undefined });
+    return { kind: "libsql", client };
+  }
+  if (dialect === "pg") {
+    const mod = await importEq("pg");
+    if (!mod) throw dbError("缺少依赖 pg，请先 npm i pg", 500, "missing_dependency");
+    const pool = new mod.Pool({ connectionString: cfg.url, max: Number(cfg.pool || 8), ssl: cfg.ssl ? { rejectUnauthorized: false } : undefined });
+    return { kind: "pg", pool };
+  }
+  if (dialect === "mysql") {
+    const mod = await importEq("mysql2/promise");
+    if (!mod) throw dbError("缺少依赖 mysql2，请先 npm i mysql2", 500, "missing_dependency");
+    const pool = mod.createPool({ uri: cfg.url, connectionLimit: Number(cfg.pool || 8), charset: "utf8mb4" });
+    return { kind: "mysql", pool };
+  }
+  throw dbError(`不支持的数据库方言: ${dialect}`, 500, "bad_dialect");
+}
+
+async function importEq(name) {
+  try {
+    const m = await import(name);
+    return m?.default ?? m;
+  } catch {
+    return null;
+  }
+}
+async function ensureDir(file) {
+  const { mkdir } = await import("node:fs/promises");
+  const { dirname, resolve } = await import("node:path");
+  try {
+    await mkdir(dirname(resolve(file)), { recursive: true });
+  } catch {
+    /* ignore */
+  }
+}
+function dbError(message, status = 500, code = "db_error") {
+  const e = new Error(message);
+  e.status = status;
+  e.code = code;
+  return e;
+}
+
+/* ---------------- SQL 翻译 ---------------- */
+export function translate(sql, dialect) {
+  let out = String(sql).trim().replace(/;\s*$/, "");
+  if (dialect === "pg") {
+    let i = 0;
+    out = out.replace(/\?/g, () => `$${++i}`);
+    out = out.replace(/`/g, '"');
+    out = out.replace(/IFNULL\(/gi, "COALESCE(");
+    out = out.replace(/GROUP_CONCAT\(([^)]*)\)/gi, "STRING_AGG($1, ',')");
+  } else if (dialect === "mysql") {
+    out = out.replace(/\?/g, "?");
+    out = out.replace(/`/g, "`");
+    out = out.replace(/IFNULL\(/gi, "IFNULL(");
+  } else {
+    out = out.replace(/`/g, "`");
+  }
+  return out;
+}
+
+async function run(driver, dialect, sql, params = []) {
+  const text = translate(sql, dialect);
+  const args = (params || []).map((v) => normalizeValue(v, dialect));
+  try {
+    if (driver.kind === "sqlite") {
+      const st = driver.handle.prepare(text);
+      if (/^\s*(select|pragma|with)/i.test(text)) return { rows: st.all(...args), changes: 0 };
+      const r = runSync(st, args);
+      return { rows: null, changes: r.changes, insertId: r.insertId };
+    }
+    if (driver.kind === "libsql") {
+      const r = await driver.client.execute({ sql: text, args });
+      return { rows: r_rows(r), changes: Number(r.rowCount ?? 0) };
+    }
+    if (driver.kind === "pg") {
+      const r = await driver.pool.query(text, args);
+      return { rows: r.rows, changes: Number(r.rowCount ?? 0) };
+    }
+    if (driver.kind === "mysql") {
+      const [result] = await driver.pool.execute(text, args);
+      const isSelect = Array.isArray(result);
+      return { rows: isSelect ? result : null, changes: Number(result?.affectedRows ?? 0), insertId: result?.insertId };
+    }
+  } catch (err) {
+    throw dbError(`${err.message || err}｜SQL: ${text.slice(0, 200)}`, 500, "query_failed");
+  }
+  return { rows: null, changes: 0 };
+}
+function runSync(st, args) {
+  const r = st.run(...args);
+  return { changes: Number(r?.changes ?? 0), insertId: r?.lastInsertRowid };
+}
+function normalizeValue(v, dialect) {
+  if (typeof v === "boolean") return dialect === "pg" ? v : v ? 1 : 0;
+  if (v === undefined) return null;
+  if (v !== null && typeof v === "object" && !(v instanceof Date)) return JSON.stringify(v);
+  return v;
+}
+function r_rows(r) {
+  const v = r?.rows;
+  return Array.isArray(v) ? v : null;
+}
+function rows(result, dialect) {
+  if (!result) return [];
+  const v = result.rows ?? result;
+  if (!Array.isArray(v)) return [];
+  return v.map((r) => (r && typeof r === "object" ? { ...r } : r));
+}
+async function withTransaction(driver, dialect, fn) {
+  if (driver.kind === "sqlite") {
+    driver.handle.exec("BEGIN");
+    try {
+      const out = await fn();
+      driver.handle.exec("COMMIT");
+      return out;
+    } catch (e) {
+      driver.handle.exec("ROLLBACK");
+      throw e;
+    }
+  }
+  // 其余方言使用会话连接（libsql/pg/mysql 的 pool 均可直接顺序执行）
+  return fn();
+}
+
+/** 纯函数形式暴露 upsert SQL，便于无数据库环境下做方言断言 */
+export function upsertStatement(dia, table, row, pk) {
+  const keys = Object.keys(row);
+  const cols = keys.map((k) => `\`${k}\``).join(", ");
+  const ph = keys.map(() => "?").join(", ");
+  const others = keys.filter((k) => k !== pk);
+  const touch = others.length ? others : [pk];
+  let sql = `INSERT INTO \`${table}\` (${cols}) VALUES (${ph})`;
+  if (dia === "mysql") {
+    sql += " ON DUPLICATE KEY UPDATE " + touch.map((k) => (k === pk ? `\`${k}\` = \`${k}\`` : `\`${k}\` = VALUES(\`${k}\`)`)).join(", ");
+  } else {
+    sql += ` ON CONFLICT (\`${pk}\`) DO UPDATE SET ` + touch.map((k) => `\`${k}\` = EXCLUDED.\`${k}\``).join(", ");
+  }
+  return translate(sql, dia);
+}
+
+/** 按方言生成建表/索引语句（迁移与测试共用同一份定义） */
+export function createStatements(dialect) {
+  const types = { sqlite: SQLITE_TYPE, libsql: SQLITE_TYPE, pg: PG_TYPE, mysql: MYSQL_TYPE }[dialect] || SQLITE_TYPE;
+  const tables = [];
+  const indexes = [];
+  for (const table of DATABASE_SCHEMA) {
+    const cols = table.columns.map(([name, type, extra]) => `  \`${name}\` ${types[type] || "TEXT"}${extra ? " " + extra : ""}`).join(",\n");
+    const pk = table.pk ? `,\n  PRIMARY KEY (${table.pk.map((k) => `\`${k}\``).join(", ")})` : "";
+    const engine = dialect === "mysql" ? " ENGINE=InnoDB DEFAULT CHARSET=utf8mb4" : "";
+    tables.push({ name: table.name, sql: `CREATE TABLE IF NOT EXISTS \`${table.name}\` (\n${cols}${pk}\n)${engine}` });
+    for (const idx of table.indexes || []) {
+      indexes.push({
+        table: table.name,
+        unique: !!idx.unique,
+        sql: `${idx.unique ? "CREATE UNIQUE INDEX" : "CREATE INDEX"} \`${idx.name}\` ON \`${table.name}\` (${idx.cols.map((c) => `\`${c}\``).join(", ")})`,
+      });
+    }
+  }
+  return { tables, indexes };
+}
+
+/* ---------------- 建表 / 迁移 ---------------- */
+export async function migrate(db, log = () => {}) {
+  const hasMeta = await tableExists(db, "nk_meta");
+  const ddl = createStatements(db.dialect);
+
+  for (const t of ddl.tables) {
+    if (!hasMeta && (await tableExists(db, t.name))) continue;
+    await db.exec(t.sql);
+    log(`table ${t.name}`);
+  }
+  for (const idx of ddl.indexes) {
+    if (!hasMeta && (await tableExists(db, idx.table)) === false) continue;
+    const ies = dialectHasIfNotExists(db.dialect) ? " IF NOT EXISTS" : "";
+    try {
+      await db.exec(idx.sql.replace(/CREATE (UNIQUE )?INDEX/, (m) => m + ies));
+    } catch {
+      /* MySQL 无 IF NOT EXISTS：重复索引报错可忽略 */
+    }
+  }
+
+  const meta = await db.get("SELECT `mvalue` FROM `nk_meta` WHERE `mkey` = ?", ["schema_version"]);
+  db.version = Number(meta?.mvalue || 0) || SCHEMA_VERSION;
+  if (!meta) await db.query("INSERT INTO `nk_meta` (`mkey`, `mvalue`) VALUES (?, ?)", ["schema_version", String(SCHEMA_VERSION)]);
+  else if (db.version < SCHEMA_VERSION) await db.query("UPDATE `nk_meta` SET `mvalue` = ? WHERE `mkey` = ?", [String(SCHEMA_VERSION), "schema_version"]);
+  return { from: db.version, to: SCHEMA_VERSION, tables: ddl.tables.map((t) => t.name) };
+}
+
+function dialectHasIfNotExists(d) {
+  return d === "sqlite" || d === "libsql" || d === "pg";
+}
+
+
+/* ---------------- 表存在性检测 ---------------- */
+async function tableExists(db, name) {
+  try {
+    if (db.dialect === "mysql") {
+      const r = await db.get("SELECT COUNT(*) AS n FROM information_schema.tables WHERE table_name = ? AND table_schema = DATABASE()", [name]);
+      return Number(r?.n) > 0;
+    }
+    if (db.dialect === "pg") {
+      const r = await db.get("SELECT COUNT(*) AS n FROM information_schema.tables WHERE table_name = ?", [name]);
+      return Number(r?.n) > 0;
+    }
+    const r = await db.get("SELECT name FROM sqlite_master WHERE type='table' AND name = ?", [name]);
+    return !!r?.name;
+  } catch {
+    return false;
+  }
+}
+
+/* ---------------- 仓储助手 ---------------- */
+export class Repo {
+  constructor(db, table, { idLen = 14 } = {}) {
+    this.db = db;
+    this.table = table;
+    this.idLen = idLen;
+  }
+  cols(list) {
+    return list.map((c) => `\`${c}\``).join(", ");
+  }
+  async insert(data, id) {
+    const row = { id: id || data.id || uid(this.idLen), ...data };
+    const keys = Object.keys(row);
+    await this.db.query(`INSERT INTO \`${this.table}\` (${this.cols(keys)}) VALUES (${keys.map(() => "?").join(", ")})`, keys.map((k) => row[k]));
+    return row.id;
+  }
+  async update(id, patch) {
+    const keys = Object.keys(patch).filter((k) => k !== "id");
+    if (!keys.length) return 0;
+    const r = await this.db.query(
+      `UPDATE \`${this.table}\` SET ${keys.map((k) => `\`${k}\` = ?`).join(", ")} WHERE \`id\` = ?`,
+      [...keys.map((k) => patch[k]), id]
+    );
+    return Number(r?.changes ?? 0);
+  }
+  async remove(id) {
+    const r = await this.db.query(`DELETE FROM \`${this.table}\` WHERE \`id\` = ?`, [id]);
+    return Number(r?.changes ?? 0);
+  }
+  async find(where = {}, opts = {}) {
+    const { sql, params } = buildWhere(where);
+    const order = opts.order
+      ? ` ORDER BY ${opts.order}`
+      : opts.sort
+      ? ` ORDER BY \`${opts.sort}\` ${opts.dir === "asc" ? "ASC" : "DESC"}`
+      : "";
+    const limit = opts.limit ? ` LIMIT ${Number(opts.limit)}${opts.offset ? ` OFFSET ${Number(opts.offset)}` : ""}` : "";
+    return this.db.all(`SELECT * FROM \`${this.table}\` WHERE ${sql || "1=1"}${order}${limit}`, params);
+  }
+  async findOne(where = {}, opts = {}) {
+    const list = await this.find(where, { ...opts, limit: opts.limit || 1 });
+    return list[0] || null;
+  }
+  async all(sql, params) {
+    return this.db.all(`SELECT * FROM \`${this.table}\` ${sql}`, params);
+  }
+}
+
+export function buildWhere(where) {
+  const parts = [];
+  const params = [];
+  for (const [k, v] of Object.entries(where || {})) {
+    if (v === undefined) continue;
+    if (Array.isArray(v)) {
+      if (!v.length) {
+        parts.push("1=0");
+        continue;
+      }
+      parts.push(`\`${k}\` IN (${v.map(() => "?").join(",")})`);
+      params.push(...v);
+    } else if (v && typeof v === "object" && v.op) {
+      if (v.op === "like") {
+        parts.push("LOWER(`" + k + "`) LIKE ?");
+        params.push(`%${String(v.value).toLowerCase()}%`);
+      } else if (v.op === "raw") {
+        parts.push(v.sql);
+        params.push(...(v.params || []));
+      } else {
+        parts.push(`\`${k}\` ${v.op} ?`);
+        params.push(v.value);
+      }
+    } else {
+      parts.push(`\`${k}\` = ?`);
+      params.push(v);
+    }
+  }
+  return { sql: parts.join(" AND "), params };
+}

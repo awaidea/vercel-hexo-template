@@ -1,0 +1,20 @@
+{
+  "name": "nekolog",
+  "description": "NekoLog · Material You / M3 Expressive 博客框架（EdgeOne Makers）",
+  "runtime": "nodejs22",
+  "entry": "src/entries/edgeone.js",
+  "export": "handler",
+  "memory": 1024,
+  "timeout": 30,
+  "routes": [
+    {
+      "path": "/*",
+      "handler": "handler"
+    }
+  ],
+  "env": {
+    "NEKOLOG_DB_URL": "",
+    "NEKOLOG_SECRET": "",
+    "NEKOLOG_DATA": "/tmp"
+  }
+}

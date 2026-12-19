@@ -1,0 +1,265 @@
+// NekoLog / views / docs.js
+// 后台「文档」分区的正文。设置项参考表由 defaults.js 自动生成，不在此重复；
+// 这里只写人工维护的指南，且只出现在后台，不会渲染到前台任何页面。
+
+export const DOC_PAGES = [
+  {
+    id: "start",
+    title: "上手与部署",
+    icon: "rocket_launch",
+    md: `## 部署到 Vercel
+
+1. 仓库根目录即项目，框架入口是 \`src/vercel.js\`（默认导出的函数签名是 Node 的 \`(req, res)\`）。
+2. 建议直接把数据库放在 Turso / Supabase / Neon：\`NEKOLOG_DB_URL\` 填连接串，\`NEKOLOG_DB_DIALECT\` 填 \`libsql\` / \`pg\` / \`mysql\`。
+3. 静态资源与上传：把 \`storage.driver\` 设为 \`s3\`，配 \`NEKOLOG_S3_BUCKET\` / \`NEKOLOG_S3_KEY\` / \`NEKOLOG_S3_SECRET\` 与 \`storage.endpoint\` / \`storage.public_base\`。Vercel 的函数文件系统只读且请求间不共享，本地盘不可用。
+4. 建议设置 \`NEKOLOG_SECRET\`（会话签名密钥），否则安装时会自动生成并写入数据库。
+5. 依赖：\`pg\` / \`mysql2\` / \`@libsql/client\` / \`@aws-sdk/client-s3\` / \`ioredis\` 在 optionalDependencies 中，按需移入 dependencies 再部署，否则构建时会被裁掉。
+
+## 静态导出（WindRelease 式：边缘静态 + 远端后端）
+
+适合"内容读多写少、想把渲染压力放到 CDN"的形态，思路与 WindRelease 的 \`assets + run_worker_first\` 一致：静态资源直接由边缘托管，只有 \`/api\` 这类动态请求打到函数。
+
+\`\`\`bash
+npm run export            # 导出到 dist/，或 node scripts/export-static.js ../my-pages
+\`\`\`
+
+导出内容：首页与分页、全部文章/页面/分类/标签/归档/说说/友链、\`feeds/*\`、\`sitemap.xml\`、\`robots.txt\`、\`manifest.webmanifest\`、\`_nk/\` 前端资源、\`data/*.json\` 只读快照，以及设置 \`site.cname\` 时生成的 CNAME 文件。导出器不重复实现渲染逻辑——它把路径列表喂给应用自身的路由，所以产物与在线页面逐字节一致，并会写 \`nekolog-export.json\` 清单便于核对。
+
+三步走：
+
+1. 后端照常部署（Vercel / EdgeOne Makers），在「站点 → 后端 API 地址」填后端根地址，例如 \`https://panel.example.com\`；导出前设置好，导出后的页面会把评论、搜索、点赞、友链申请指向它。
+2. 在「集成 → API 允许的跨域来源」加上前端域名（分域时必填，否则浏览器会被 CORS 拦住；同源部署留空）。
+3. \`dist/\` 交给 EdgeOne Pages / Vercel 静态托管 / 对象存储 + CDN，用 CNAME 绑域。
+
+限制：静态产物是导出时刻的快照，发新文章需要重新导出（后台「工具 → 静态导出」可点，也可挂 CI）；受密码保护的文章不会导出正文；评论审核等仍需进入后台。
+
+## 部署到 EdgeOne Makers
+
+1. 运行时选 Node.js 22+，入口 \`src/edgeone.js\`。
+2. \`vercel.json\` 中的函数式路由与 EdgeOne 的页面/函数规则都用同一份 \`routeTable\`（\`src/core/routes-table.js\`），避免两处维护。
+3. 数据库与对象存储同样走环境变量；EdgeOne 的对象存储支持 S3 兼容协议，填 \`storage.endpoint\` 即可。
+4. 冷启动：连接池在模块作用域缓存，同实例内的后续调用不会重复建连。
+
+## 本地开发
+
+\`\`\`bash
+npm i && npm run dev      # http://localhost:3000
+\`\`\`
+
+首次访问会跳到 \`/setup\` 安装向导。SQLite 走 Node 内置 \`node:sqlite\`，零原生依赖。
+
+## 备份与迁移
+
+后台 → 工具 → 导出：全量 JSON（含设置、文章、评论、媒体索引）与 Hexo 兼容的 Markdown 打包。
+数据库自身迁移只需换 \`NEKOLOG_DB_URL\` 再执行 \`/setup?step=2\` 测试连接，表结构会自动创建（当前 schema v1）。`,
+  },
+  {
+    id: "data",
+    title: "数据库与存储",
+    icon: "storage",
+    md: `## 支持的方言
+
+| 方言 | 驱动 | 连接串示例 | 说明 |
+|---|---|---|---|
+| sqlite | 内置 \`node:sqlite\` | 文件路径，如 \`./data/nekolog.db\` | 单机/容器首选，Serverless 不适用 |
+| libsql | \`@libsql/client\` | \`libsql://x.turso.io\` | Turso / libSQL 云服务，需 \`AUTH_TOKEN\` |
+| pg | \`pg\` | \`postgres://u:p@h:5432/db\` | PostgreSQL、Supabase、Neon |
+| mysql | \`mysql2\` | \`mysql://u:p@h:3306/db\` | MySQL 8、MariaDB、TiDB（走 MySQL 协议） |
+
+跨方言的处理策略：统一使用 \`?\` 占位符（pg 侧自动改写为 \`$n\`）；标识符统一反引号；布尔存 0/1；时间存 UTC ISO-8601 字符串，因此 \`ORDER BY date\` 在所有方言都成立；不使用 \`RETURNING\` 与自增主键，ID 由应用生成。
+
+## 对象存储
+
+- \`local\`：写入 \`data/uploads/\`，前台通过 \`/uploads/*\` 回源。
+- \`s3\`：任何 S3 兼容服务（AWS S3、Cloudflare R2、阿里云 OSS 私有桶+CDN、MinIO、又拍云）。非 AWS 端点会自动启用 path-style。
+- 上传限制由 \`storage.max_mb\` 控制，但真正的天花板是平台：Vercel 请求体 ≤ 4.5MB。若需更大文件，建议直传（后端签名）——该能力在路线图上，当前请在集成里配置较小的上限。
+
+## Redis
+
+启用后用于：API/评论限流计数、登录失败锁定、渲染上下文缓存（60s）、验证码答案。未启用则退化为进程内 Map，Serverless 下每实例独立、冷启动清零——这不影响正确性，只影响限流精度。`,
+  },
+  {
+    id: "comment",
+    title: "评论、身份与头像",
+    icon: "chat_bubble",
+    md: `## 两种模式
+
+- **native**：NekoLog 自带评论，数据在自己库里，样式完全服从主题变量。
+- **external**：接入 Waline / Artalk / Twikoo / Giscus 等。填写脚本地址、CSS 地址与初始化 JS，前端预留 \`#comment-mount\` 容器与 \`window.NekoLogComments.mountExternal()\` 钩子。
+
+## 身份
+
+- 游客：昵称 + 邮箱（可强制）+ 网站（可选）。邮箱不会公开输出，只有 Gravatar 哈希与用于「记住我」的本地存储。
+- 登录：管理员登录后评论自动带 \`博主\` 徽章并直接通过审核。
+- 「必须登录」优先级高于「允许游客评论」。
+
+## 审核策略
+
+\`先审后发\` 有 none / all / first（每位访客首条待审）/ guest-only 四档，叠加反垃圾的判定结果取**更严格**的一方。被标为 spam/junk 的评论对游客完全不可见，仅在后台对应状态分类里可查。
+
+## 头像解析顺序
+
+按 \`comment.avatar_priority\`（默认 \`qq,gravatar,site\`）逐个尝试：
+
+1. **qq**：从昵称/邮箱/qzone 链接里提取 QQ 号，走 \`comment.qq_avatar_api\`（默认 \`q1.qlogo.cn\`，可换自建接口，模板占位符 \`{qq}\` / \`{s}\`）。
+2. **gravatar**：邮箱 md5，可换国内镜像（\`comment.gravatar_base\` 支持 \`{md5}\` / \`{size}\` / \`{d}\` 占位符），兜底样式与分级沿用 Gravatar 参数。
+3. **site**：用户填写的站点域名派生的头像服务，或站点自定义。
+4. 全部落空 → 输出昵称首字符的**纯 CSS** 色块（色相由名字哈希得到），不会生成或请求任何图片文件。
+
+图片加载失败时前端自动回退到该色块（\`onerror\` 标记），不会出现破图。
+
+## 通知
+
+评论邮件通知、企业微信/Telegram 机器人推送在路线图上，当前版本不内置。若要接入，可在后台「高级 → 自定义 JS」或 Worker 侧监听 \`POST /api/v1/comments\` 的响应结果。`,
+  },
+  {
+    id: "security",
+    title: "人机验证与反垃圾",
+    icon: "shield",
+    md: `## 人机验证
+
+| provider | 说明 | 私钥位置 |
+|---|---|---|
+| off | 不做验证 | — |
+| local | 本机出题与判卷：算术 / 字符 / 点选，全部为服务端生成的 SVG，无外部请求 | 服务端 |
+| turnstile | Cloudflare Turnstile | 服务端，或经 \`captcha.verify_endpoint\` 交给 Worker |
+| hcaptcha / recaptcha | 外部服务 | 同上 |
+| custom | 把 \`site_key\` 当作第三方脚本地址，自行在 \`comment\` 表单里注入 | 自定 |
+
+**触发时机** \`captcha.position\`：\`all\` 每次都验；\`guest\` 只验游客；\`smart\` 先跑一遍本地规则，只有非“直接通过”的提交才要求验证——日常体验无感，遇到机器时补一发。
+
+**把私钥挪出主后端**：填 \`captcha.verify_endpoint\`（或 \`ext.worker_base\`）后，NekoLog 会把 \`{token, secret, remoteip}\` POST 到你的 Worker，由 Worker 保管密钥并向服务商校验。适合前端静态托管 / 出网受限的平台。
+
+## 反垃圾流水线
+
+1. 蜜罐字段 \`_hp\`（对真人不可见）→ 命中即静默丢弃并记垃圾。
+2. 白名单关键词 → 命中直接通过。
+3. 本地规则打分：关键词黑名单（支持 \`*\`）、邮箱域名黑名单、IP 黑名单/前缀、外链数量、纯链接内容、内容过短、连续无意义串、灰产话术、重复内容指纹、同 IP 提交频率。
+4. Akismet（可选，可走 Worker 代理）→ 判垃圾则加分。
+5. 分数映射：≥85 junk，≥60 spam，≥30 pending，其余 approved，然后再与「先审后发」策略取更严格者。
+
+所有得分与命中的原因都会写进评论记录的 \`reason\` 字段，后台可核对，避免误杀时无法追溯。
+
+## 会话与安全边界
+
+- 会话是 HMAC 签名的 Cookie（无服务端存储），改密会把 \`pwd_version\` 自增，旧 Cookie 立即失效。
+- 所有写操作校验 CSRF 双提交；Bearer Token 调用 API 免于 CSRF 但仍受作用域限制。
+- \`security.admin_path\` 只是路径混淆，真正的权限判定在服务端每个请求里做。
+- 富文本一律过白名单清洗：脚本、iframe、表单、\`on*\` 事件、\`javascript:\` 协议都会被剔除，自定义 CSS 里的 \`expression\` / \`url()\` 也会剥掉。
+- 「高级」分区里的自定义 CSS/JS 是站长可信输入，只注入到受登录保护或明确开启的位置。`,
+  },
+  {
+    id: "hexo",
+    title: "从 Hexo 迁移",
+    icon: "move_up",
+    md: `## 导入位置
+
+后台 → 工具 → 从 Hexo 迁移：支持多选 \`.md\` 文件、上传 \`_posts\` 的 zip，或填写服务器上已有仓库的绝对路径（本仓库的 \`source/_posts\` 就是这样被处理的）。
+
+## front-matter 对照
+
+| Hexo | NekoLog | 说明 |
+|---|---|---|
+| \`title\` | \`posts.title\` | 空则取文件名 |
+| \`date\` / \`updated\` | \`date\` / \`updated_at\` | 统一转 UTC ISO |
+| \`tags[]\` / \`categories[]\` | \`nk_terms\` + \`nk_post_terms\` | 支持 Butterfly 的多级分类数组 \`[[a,b]]\`，取最后一级 |
+| \`permalink\` / \`abbrlink\` / \`id\` | \`slug\` | 按此优先级取短链名；都没有时用**文件名**（与 Hexo 一致，因此旧 URL 不变） |
+| \`cover\` / \`photo\` / \`top_img\` | \`cover\` | 取第一个非空 |
+| \`comment: false\` | \`allow_comment=0\` | — |
+| \`sticky\` / \`topo\` | \`sticky\` | 首页置顶 |
+| \`password\` | \`password\` | 文章访问密码 |
+| \`toc\` / \`abbr\` / \`math\` / \`aplayer\` 等 | \`meta.hexo\` | 原样保留，便于二次迁移与主题读取 |
+| \`layout\` / \`type\` | \`layout\` / \`kind\` | \`type: page\` 直接落到自定义页面 |
+| 正文 \`<!-- more -->\` | \`summary\` | 之前的内容自动生成摘要 |
+| \`{% note %}\` / \`{% btn %}\` / \`{% hide %}\` / \`{% folding %}\` / \`{% quot %}\` / \`{% asset_img %}\` / \`{% asset_link %}\` / \`{% asset_path %}\` / \`{% inlineImg %}\` / \`{% tabs %}\` / \`{% flink %}\` / \`{% math %}\` | 等价 HTML/Markdown | 在渲染阶段转换，原正文不被改写；\`{% iframe %}\` / \`{% bilibili %}\` 等外嵌降级为可点击引用块（前台白名单不允许 iframe） |
+
+## 链接不断
+
+想把旧站直接接上：把 \`page.post_prefix\`、\`page.post_permalink\`、\`page.category_base\`、\`page.tag_base\`、\`page.archive_path\` 配成与 Hexo \`\_config.yml\` 里 \`permalink\` / \`category_dir\` / \`tag_dir\` 一致，旧 URL 就能原样命中。若原站是 \`\:year/\:month/\:title/\`，选 \`yyyy/mm/slug\` 即可。
+
+## 图片资源
+
+\`adv.hexo.asset_mode\`：
+
+- \`skip\`：完全不动正文里的地址。
+- \`reference\`（默认）：把站内绝对路径（\`/images/x.png\`）按 \`storage.public_base\` 重写，别的保持原样。
+- \`import-uploads\`：额外尝试把 \`source/uploads\` 目录导入媒体库（本地路径可读时）。`,
+  },
+  {
+    id: "api",
+    title: "开放 API",
+    icon: "terminal",
+    md: `## 只读端点
+
+\`\`\`text
+GET  /api/v1/site                站点信息、统计、导航、可用特性
+GET  /api/v1/posts?limit&page&tag&category&year&q
+GET  /api/v1/posts/:slug         单篇（含 html 与 toc）
+GET  /api/v1/pages/:slug
+GET  /api/v1/notes?limit&page
+GET  /api/v1/links
+GET  /api/v1/terms
+GET  /api/v1/comments?target=
+GET  /api/v1/search?q=
+GET  /feeds/rss.xml  /feeds/atom.xml  /sitemap.xml
+\`\`\`
+
+## 写入端点
+
+\`\`\`text
+POST /api/v1/captcha            取本机验证题（provider=local）
+POST /api/v1/comments           发表评论（游客或 Bearer 登录）
+POST /api/v1/comments/:id/like  点赞
+POST /api/v1/notes/:id/like
+POST /api/v1/links/apply        友链申请
+\`\`\`
+
+内容接口（文章/页面/说说/友链的增删改）在后台专用命名空间 \`{admin_path}/api/*\` 下，复用同一套数据模型，须管理员会话或 \`write\` 作用域令牌。
+
+## 鉴权与限流
+
+\`\`\`bash
+curl -H "Authorization: Bearer nlk_xxx" https://your.site/api/v1/posts?limit=5
+\`\`\`
+
+令牌在「集成 → API 令牌」生成，只显示一次。\`api.rate_limit\` 按 IP 每分钟计数，超限返回 429；响应头带 \`x-ratelimit-remaining\`。设置类接口永不通过公开 API 暴露，密钥字段在任何返回里都是脱敏的。`,
+  },
+  {
+    id: "theme",
+    title: "主题与自定义",
+    icon: "palette",
+    md: `## 动态取色
+
+从 \`theme.seed\`（浅色种子）推导 OKLCH tonal palette，生成 M3 的全部颜色角色（primary/on-primary/…/surface_container_highest/outline…），亮暗各一套。改一个值，全站跟着变。系统级 Material You取色由访问者的操作系统/浏览器决定，站点提供的是种子色与手动色。
+
+\`theme.contrast\` 与 \`theme.radius\` 对应 Expressive 的 contrast / shape 变体；\`theme.motion\` 控制弹性缓动，\`reduced\` / \`off\` 会同时尊重 \`prefers-reduced-motion\`。
+
+## 背景与玻璃
+
+- \`theme.bg_image\` 支持任意 URL，默认使用 \`http://t.alcy.cc/fj\` 作为测试底图；\`theme.bg_random\` 打开时会在 URL 上加时间戳，切页时淡入换图。
+- \`theme.bg_opacity\` / \`theme.bg_blur\` 控制底图显现程度与模糊；\`theme.glass*\` 控制面板不透明度与 \`backdrop-filter\` 半径。低端设备或长列表建议 \`glass=off\`。
+
+## 排版
+
+\`theme.font_body / font_display / font_mono\` 接收任意 CSS font-family；\`theme.font_scale\` 缩放整套 M3 Type Scale；\`theme.font_cdn\` 留空即完全使用系统字体（国内访问推荐）。
+
+## 注入点
+
+| 位置 | 设置项 | 说明 |
+|---|---|---|
+| \`<style>\` | \`theme.custom_css\` | 可覆盖任何变量与组件 |
+| \`<script>\` | \`theme.custom_js\` | 站内脚本，注意自己承担 XSS 风险 |
+| \`<head>\` | \`theme.head_extra\` | 统计、preconnect、站点验证 |
+| body 结束前 | \`ext.analytics\` | 与 head 注入分开，便于控制阻塞 |
+
+## 图标策略
+
+界面图标一律使用 Material Symbols（\`theme.icon_font\` 选圆体/线性/直角，\`theme.icon_cdn\` 可换镜像）。**站点 Logo、favicon、头像、打赏二维码这类品牌图不会自动生成，也不放占位图**：未设置时，前台只呈现文字或留空，需要你在「外观 → 品牌图片」上传。
+
+## 结构
+
+\`public/\` 下三件套：\`site.css\`（前台组件样式，读 CSS 变量）、\`site.js\`（换肤/抽屉/评论/懒加载/快捷键）、\`admin.css\` / \`admin.js\`（后台）。改主题优先改变量，不要直接改组件规则。`,
+  },
+];
+
+export const docById = (id) => DOC_PAGES.find((x) => x.id === id) || DOC_PAGES[0];
