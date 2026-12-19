@@ -11,7 +11,7 @@ const STEPS = [
   { id: 5, label: "完成", icon: "celebration" },
 ];
 
-export function installPage({ step, app, data = {}, error = "", ok = "", env = {}, token = "" }) {
+export function installPage({ step, app, data = {}, error = "", ok = "", env = {}, token = "", ro = false }) {
   const bar = STEPS.map(
     (x) => `<li class="${x.id === step ? "on" : x.id < step ? "done" : ""}"><i>${x.id < step ? "check" : x.icon}</i><span>${esc(x.label)}</span></li>`
   ).join("");
@@ -27,6 +27,7 @@ export function installPage({ step, app, data = {}, error = "", ok = "", env = {
     <p class="sub">Material You / M3 Expressive · 前后端一体化 Blog 框架</p>
   </header>
   <ol class="steps">${bar}</ol>
+  ${ro ? `<div class="alert warn"><i>lock</i><span>当前文件系统只读（Vercel / EdgeOne Makers 的函数环境）：配置无法写盘。请把连接串与密钥配置到平台环境变量 —— <code>NEKOLOG_DB_URL</code>（Neon 集成注入的 <code>POSTGRES_URL</code> 会被自动识别）、<code>NEKOLOG_SECRET</code>；安装标记仍然写入数据库，所以刷新后不会要求重装。</span></div>` : ""}
   ${error ? `<div class="alert err"><i>error</i><span>${esc(error)}</span></div>` : ""}
   ${ok ? `<div class="alert ok"><i>task_alt</i><span>${esc(ok)}</span></div>` : ""}
   <section class="card">${panel({ step, app, data, env, token })}</section>
@@ -132,6 +133,8 @@ input:focus,select:focus{outline:2px solid #7a63b8;border-color:transparent}
 .alert i{font-style:normal}
 .alert.err{background:#3a1d24;border:1px solid #6d2f3c;color:#ffc9d2}
 .alert.ok{background:#183427;border:1px solid #2d6147;color:#9fe8c3}
+.alert.warn{background:#2f2716;border:1px solid #6b5626;color:#f0d9a8}
+.alert.warn code{background:#22201a;color:#e9d9b0}
 .next{list-style:none;padding:0;margin:18px 0;display:grid;gap:12px}
 .next li{display:flex;gap:12px;align-items:flex-start;background:#101017;border:1px solid #23232d;border-radius:18px;padding:14px 16px;font-size:14px}
 .next i{font-style:normal}

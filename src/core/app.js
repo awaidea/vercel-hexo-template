@@ -3,7 +3,7 @@
 // Serverless（Vercel / EdgeOne）下按配置签名复用实例，避免每次函数调用重建连接池。
 
 import { createRequire } from "node:module";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync, unlinkSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
 import { Router, dispatch } from "./http.js";
@@ -49,9 +49,32 @@ export function readConfigFile() {
 }
 export function writeConfigFile(patch) {
   const next = { ...readConfigFile(), ...patch };
-  writeFileSync(configFile(), JSON.stringify(next, null, 2), { mode: 0o600 });
+  try {
+    writeFileSync(configFile(), JSON.stringify(next, null, 2), { mode: 0o600 });
+    globalThis.__NEKOLOG_CFG_WRITABLE__ = true;
+  } catch (err) {
+    // Vercel / Makers 的函数文件系统只读：写盘失败不能中断安装，
+    // 此时数据库等配置只能来自环境变量，需在向导里明确告知。
+    globalThis.__NEKOLOG_CFG_WRITABLE__ = false;
+    globalThis.__NEKOLOG_CFG_ERROR__ = String(err.code || err.message || err).slice(0, 80);
+  }
   ensureGitignore();
   return next;
+}
+
+/** 配置文件是否可写（只读文件系统上为 false） */
+export function configWritable() {
+  if (globalThis.__NEKOLOG_CFG_WRITABLE__ !== undefined) return globalThis.__NEKOLOG_CFG_WRITABLE__;
+  try {
+    const p = configFile();
+    writeFileSync(p + ".probe", "1");
+    unlinkSync(p + ".probe");
+    globalThis.__NEKOLOG_CFG_WRITABLE__ = true;
+    return true;
+  } catch {
+    globalThis.__NEKOLOG_CFG_WRITABLE__ = false;
+    return false;
+  }
 }
 function ensureGitignore() {
   const p = resolve(process.cwd(), ".gitignore");

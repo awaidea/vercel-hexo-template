@@ -10,7 +10,7 @@ import { Store } from "../core/models.js";
 import { hashPassword, uid } from "../core/util.js";
 import { iso } from "../core/util.js";
 import { installPage } from "../views/installer.js";
-import { readConfigFile, writeConfigFile } from "../core/app.js";
+import { readConfigFile, writeConfigFile, configWritable, isServerless } from "../core/app.js";
 
 const DRAFT_KEY = "install_draft";
 
@@ -31,6 +31,7 @@ export function registerInstaller(app) {
         data: { ...draft(), ...siteDraft(app) },
         env: await envReport(app),
         token: setupToken,
+        ro: !configWritable(),
       })
     );
   });
@@ -55,6 +56,23 @@ export function registerInstaller(app) {
     if (action === "test") {
       const r = await tryConnect(dialect, url, dbToken);
       saveDraft({ dialect, url, token_db: dbToken });
+      // 只读文件系统（Vercel / Makers）：连接串只能来自环境变量，写盘会静默失败
+      if (!configWritable()) {
+        const note = isServerless()
+          ? "当前运行环境的文件系统只读，配置无法落盘：请把连接串写到平台环境变量 NEKOLOG_DB_URL（Neon 可复用自动注入的 POSTGRES_URL）。"
+          : `配置文件不可写（${globalThis.__NEKOLOG_CFG_ERROR__ || "EACCES"}）：请改用环境变量 NEKOLOG_DB_URL，或给 ${process.env.NEKOLOG_CONFIG || "data/nekolog.config.json"} 写权限。`;
+        return c.html(
+          installPage({
+            step: 2,
+            app,
+            data: { ...draft(), dialect, url },
+            env: await envReport(app),
+            token: setupToken,
+            ...(r.ok ? { ok: `${r.detail}；${note}` } : { error: `连接失败：${r.detail}` }),
+          }),
+          r.ok ? 200 : 400
+        );
+      }
       return c.html(
         installPage({
           step: 2,

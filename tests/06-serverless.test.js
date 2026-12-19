@@ -4,8 +4,9 @@
 // 这些用例不调用真实平台，只用平台规定的调用形状驱动同一份应用代码，
 // 因此"本地通过 == 上线后的行为"，而不是靠部署去试错。
 
-import { test, suite, ok, eq, ne, has, notHas, match } from "./harness.js";
-import { mkdtemp, rm, readFile, readdir, stat, writeFile } from "node:fs/promises";
+import { test, suite, ok, eq, ne, has, notHas, match, Client } from "./harness.js";
+import { dispatch } from "../src/core/http.js";
+import { mkdtemp, rm, readFile, readdir, stat, writeFile, chmod, mkdir } from "node:fs/promises";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
@@ -189,6 +190,7 @@ await suite("serverless / EdgeOne Makers", () => {
     });
   });
 });
+
 
 /* ---------------- Vercel ---------------- */
 await suite("serverless / Vercel", () => {
@@ -394,4 +396,73 @@ async function flatten(dir, base = dir, acc = []) {
     else acc.push(p.slice(base.length + 1).split("\\").join("/"));
   }
   return acc;
-}
+}await suite("serverless / 只读文件系统", async () => {
+});
+
+/* ---------------- Vercel ---------------- */
+
+await suite("serverless / 只读文件系统", async () => {
+  test("配置写盘失败不得中断安装，安装标记落数据库", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "nk-ro-"));
+    const ro = join(dir, "ro");
+    await mkdir(ro, { recursive: true });
+    await chmod(ro, 0o500);
+    const { Client } = await import("./harness.js");
+    const { chmodSync, rmSync } = await import("node:fs");
+    const saved = { ...process.env };
+    try {
+      process.env.NEKOLOG_CONFIG = join(ro, "cfg.json");
+      process.env.NEKOLOG_DATA = dir;
+      process.env.NEKOLOG_DB_URL = join(dir, "ro.db");
+      process.env.NEKOLOG_DB_DIALECT = "sqlite";
+      process.env.NEKOLOG_DB_TOKEN = "";
+      globalThis.__NEKOLOG_STALE__ = true;
+      delete globalThis.__NEKOLOG_CFG_WRITABLE__;
+      delete globalThis.__NEKOLOG_CFG_ERROR__;
+
+      const { createApp, configWritable } = await import("../src/core/app.js");
+      const app = await createApp();
+      eq(configWritable(), false, "应识别出配置文件不可写");
+
+      const cli = new Client((req, res) => dispatch(app, req, res));
+      const first = await cli.get("/setup");
+      eq(first.status, 200);
+      const token = (first.text.match(/name="token" value="([^"]+)"/) || [])[1];
+      ok(token);
+
+      // 测试连接并保存：只读 FS 下返回带指引的成功提示，而不是 500
+      const step2 = await cli.post("/setup", { form: { token, action: "save", dialect: "sqlite", url: join(dir, "ro.db") } });
+      ok(step2.status === 200 || step2.status === 302, `状态 ${step2.status}`);
+      const wizard = step2.status === 302 ? await cli.get("/setup?step=3") : step2;
+      has(wizard.text, "NEKOLOG_DB_URL", "向导应指引使用环境变量");
+      has(wizard.text, "只读");
+      notHas(wizard.text, "EACCES", "不得把底层权限错误直接甩给用户");
+
+      // 完成安装：标记必须写在数据库里
+      await app.markInstalled();
+      eq(await app.installed(), true);
+      const flag = await app.store.db.get("SELECT `mvalue` FROM `nk_meta` WHERE `mkey` = ?", ["installed"]);
+      eq(flag?.mvalue, "1");
+
+      const anon = new Client((req, res) => dispatch(app, req, res));
+      eq((await anon.get("/")).status, 200);
+      try {
+        await app.db.close();
+      } catch {
+        /* 忽略 */
+      }
+    } finally {
+      try {
+        chmodSync(ro, 0o700);
+      } catch {
+        /* 忽略 */
+      }
+      rmSync(dir, { recursive: true, force: true });
+      for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];
+      Object.assign(process.env, saved);
+      globalThis.__NEKOLOG_STALE__ = true;
+      delete globalThis.__NEKOLOG_CFG_WRITABLE__;
+      delete globalThis.__NEKOLOG_CFG_ERROR__;
+    }
+  });
+});
