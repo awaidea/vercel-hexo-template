@@ -13,12 +13,13 @@
     "start": "node server.js",
     "test": "node tests/run.js",
     "test:verbose": "node tests/run.js --verbose",
-    "build": "echo NekoLog 无需构建步骤（零构建 ESM）",
+    "build": "npm run icons && echo NekoLog 无需打包步骤（零构建 ESM）",
     "export": "node scripts/export-static.js",
     "db:migrate": "node scripts/migrate.js",
     "db:sql": "node scripts/migrate.js sql",
     "deploy:vercel": "npx vercel deploy --prod",
-    "deploy:edgeone": "npx edgeone deploy"
+    "deploy:edgeone": "npx edgeone deploy",
+    "icons": "node scripts/build-icons.js"
   },
   "dependencies": {
     "js-yaml": "^4.1.0",

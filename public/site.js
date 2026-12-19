@@ -1,6 +1,11 @@
 /* NekoLog 前台运行时：主题切换 / 背景 / 抽屉 / 评论 / 验证码 / 灯箱 / 快捷键。零依赖。 */
 (function () {
   const CFG = window.NEKOLOG || {};
+/* 内置图标（与后端 src/views/icons.js 同一套 sprite；无字体依赖） */
+  const SPRITE = String((window.NEKOLOG && window.NEKOLOG.sprite) || window.__NK_SPRITE__ || "/_nk/icons.svg").split("#")[0];
+  const GLYPH = "dot";
+  function nkIcon(name, cls) { return '<svg class="nk-ic ms' + (cls ? " " + cls : "") + '" aria-hidden="true" focusable="false"><use href="' + SPRITE + '#nk-i-' + (name || GLYPH) + '"></use></svg>'; }
+
   const API = String(CFG.api || "/api/v1").replace(/\/+$/, "");
   const $ = (s, r) => (r || document).querySelector(s);
   const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
@@ -21,8 +26,9 @@
     return matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
   }
   function syncThemeIcon() {
-    const btn = $("[data-icon-theme]");
-    if (btn) btn.textContent = currentMode() === "dark" ? "light_mode" : "dark_mode";
+    const use = document.querySelector("[data-icon-theme] use") || (document.querySelector("[data-icon-theme]") || {}).querySelector?.("use");
+    const name = currentMode() === "dark" ? "light_mode" : "dark_mode";
+    if (use) use.setAttribute("href", SPRITE + "#nk-i-" + name);
   }
   if (CFG.mode && CFG.mode !== "auto") applyTheme(CFG.mode);
   else {
@@ -55,7 +61,7 @@
     const cover = img.closest(".nk-card-cover");
     if (cover) {
       cover.classList.add("is-broken");
-      cover.innerHTML = '<i class="ms watermark">image</i>';
+      cover.innerHTML = nkIcon('image', 'watermark');
     }
     const art = img.closest(".nk-article-cover");
     if (art) art.hidden = true;
@@ -167,7 +173,7 @@
     }
     const el = document.createElement("div");
     el.className = "nk-toast" + (isErr ? " err" : "");
-    el.innerHTML = `<i class="ms">${isErr ? "error" : "check_circle"}</i><span></span>`;
+    el.innerHTML = `${nkIcon(isErr ? "error" : "check_circle")}<span></span>`;
     el.querySelector("span").textContent = msg;
     box.append(el);
     setTimeout(() => {
@@ -270,7 +276,7 @@
     const src = img.dataset.full || img.currentSrc || img.src;
     const lb = document.createElement("div");
     lb.className = "nk-lightbox";
-    lb.innerHTML = `<img alt=""><button class="nk-icon-btn" data-act="lightbox-close"><i class="ms">close</i></button>`;
+    lb.innerHTML = `<img alt=""><button class="nk-icon-btn" data-act="lightbox-close">${nkIcon("close")}</button>`;
     lb.querySelector("img").src = src;
     document.body.append(lb);
     lb.addEventListener("click", (ev) => ev.target === lb && lb.remove());

@@ -3,6 +3,11 @@
 // 只处理有把握还原的标签；无法安全还原的（iframe、外部播放器）降级为可点击的引用块，
 // 因为前台 HTML 白名单会剔除 script/iframe —— 静默丢内容比丢样式更糟。
 
+import { iconTag } from "../views/icons.js";
+
+/** note 类型 → 内置图标（原先依赖 Material 字体字形，现改为精灵引用） */
+const NOTE_ICON = { warning: "warning", danger: "error", error: "error", success: "task_alt", info: "info", primary: "info", default: "article", faq: "info" };
+
 /**
  * @param {string} md
  * @returns {{text:string, converted:string[], unknown:string[]}}
@@ -18,8 +23,11 @@ export function convertHexoTags(md) {
     hit("note");
     text = text.replace(
       /{%\s*note\s+([a-zA-Z-]+)?\s*([a-zA-Z-]+)?\s*%}([\s\S]*?){%\s*endnote\s*%}/g,
-      (_, type = "default", style = "", inner = "") =>
-        `\n<div class="hx-note hx-${type.trim() || "default"}${style ? ` hx-${style.trim()}` : ""}">\n\n${inner.trim()}\n\n</div>\n`
+      (_, type = "default", style = "", inner = "") => {
+        const kind = (type || "default").trim();
+        return `\n<div class="hx-note hx-${kind}${style ? ` hx-${style.trim()}` : ""}">` 
+          + `<span class="hx-note-ic">${iconTag(NOTE_ICON[kind] || "article")}</span>\n\n${inner.trim()}\n\n</div>\n`;
+      }
     );
   }
   // 隐藏/折叠

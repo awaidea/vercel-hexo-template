@@ -5,8 +5,9 @@
 import { DATABASE_SCHEMA, SCHEMA_VERSION } from "./schema.js";
 import { uid } from "./util.js";
 
-const PG_TYPE = { id: "VARCHAR(64)", text: "TEXT", long: "TEXT", int: "BIGINT", bool: "INTEGER", ts: "VARCHAR(32)" };
-const MYSQL_TYPE = { id: "VARCHAR(64)", text: "VARCHAR(512)", long: "LONGTEXT", int: "BIGINT", bool: "TINYINT", ts: "VARCHAR(32)" };
+const PG_TYPE = { id: "VARCHAR(64)", key: "VARCHAR(150)", text: "VARCHAR(512)", long: "TEXT", int: "BIGINT", bool: "INTEGER", ts: "VARCHAR(32)" };
+// TiDB 与 MySQL 一致：utf8mb4 下单索引键不得超过 3072 字节，因此参与索引的列一律用 key(150)
+const MYSQL_TYPE = { id: "VARCHAR(64)", key: "VARCHAR(150)", text: "VARCHAR(512)", long: "LONGTEXT", int: "BIGINT", bool: "TINYINT", ts: "VARCHAR(32)" };
 const SQLITE_TYPE = { id: "TEXT", text: "TEXT", long: "TEXT", int: "INTEGER", bool: "INTEGER", ts: "TEXT" };
 
 const SCHEME_DIALECT = {
@@ -117,6 +118,42 @@ async function ensureDir(file) {
     /* ignore */
   }
 }
+/**
+ * DDL 兼容性自检：MySQL / TiDB 在 utf8mb4 下单个索引键上限 3072 字节，
+ * 参与索引的字符串列必须有长度上限（VARCHAR(150) -> 600 字节，VARCHAR(512) -> 2048 字节）。
+ * 返回超限的索引描述列表（应为空），用于迁移前校验与测试断言。
+ */
+export function indexBudgetIssues(dialect) {
+  const types = { sqlite: SQLITE_TYPE, libsql: SQLITE_TYPE, pg: PG_TYPE, mysql: MYSQL_TYPE }[dialect] || SQLITE_TYPE;
+  const utf8mb4 = dialect === "mysql" || dialect === "pg";
+  const problems = [];
+  for (const table of DATABASE_SCHEMA) {
+    const width = {};
+    for (const [name, type] of table.columns) {
+      const decl = types[type] || "TEXT";
+      const m = /VARCHAR\((\d+)\)/i.exec(decl);
+      width[name] = m ? Number(m[1]) : null;
+    }
+    const groups = [table.pk ? [`${table.name}.PK(${table.pk.join("+")})`, table.pk] : null, ...(table.indexes || []).map((i) => [`${table.name}.${i.name}`, i.cols])].filter(Boolean);
+    for (const [label, cols] of groups) {
+      let bytes = 0;
+      for (const c of cols) {
+        if (width[c] == null) continue; // TEXT / 数值 / 时间戳不计入字符串前缀预算
+        bytes += width[c] * (utf8mb4 ? 4 : 1);
+      }
+      if (bytes > 3072) problems.push(`${label} = ${bytes} bytes`);
+    }
+  }
+  return problems;
+}
+
+/** Neon / Supabase 等托管 PG 强制 TLS：URL 里带 sslmode=require 或域名可识别时自动开启 */
+export function needsTls(url) {
+  const u = String(url || "");
+  if (/sslmode=(require|verify-full|verify-ca)/i.test(u)) return true;
+  return /\.(neon\.tech|neon\.database|supabase\.co|supabase\.com|render\.com|timing\.cloud|tencentcloudapi\.com)/i.test(u);
+}
+
 function dbError(message, status = 500, code = "db_error") {
   const e = new Error(message);
   e.status = status;
@@ -175,7 +212,8 @@ function runSync(st, args) {
   const r = st.run(...args);
   return { changes: Number(r?.changes ?? 0), insertId: r?.lastInsertRowid };
 }
-function normalizeValue(v, dialect) {
+/** 写入前的值归一：布尔统一为 0/1（TiDB/MySQL 无原生布尔列语义差异） */
+export function normalizeValue(v, dialect) {
   if (typeof v === "boolean") return dialect === "pg" ? v : v ? 1 : 0;
   if (v === undefined) return null;
   if (v !== null && typeof v === "object" && !(v instanceof Date)) return JSON.stringify(v);

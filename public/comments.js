@@ -1,6 +1,11 @@
 /* NekoLog 评论运行时：提交、人机验证（本机/外部）、回复、点赞、外部评论系统挂载、友链申请。 */
 (function () {
   const UI = window.NekoLogUI || {};
+/* 内置图标（与后端 src/views/icons.js 同一套 sprite；无字体依赖） */
+  const SPRITE = String((window.NEKOLOG && window.NEKOLOG.sprite) || window.__NK_SPRITE__ || "/_nk/icons.svg").split("#")[0];
+  const GLYPH = "dot";
+  function nkIcon(name, cls) { return '<svg class="nk-ic ms' + (cls ? " " + cls : "") + '" aria-hidden="true" focusable="false"><use href="' + SPRITE + '#nk-i-' + (name || GLYPH) + '"></use></svg>'; }
+
   const CFG = UI.CFG || window.NEKOLOG || {};
   // 静态导出（WindRelease 式：静态资源 + Worker 优先命中 /api）时，前端指向远端后端
   const API = String(CFG.api || "/api/v1").replace(/\/+$/, "");
@@ -138,7 +143,7 @@
       <div class="nk-comment-main">
         <p class="nk-comment-head"><b></b>${item.is_admin ? '<span class="nk-badge filled">博主</span>' : ""}<span class="dot">·</span><time>刚刚</time></p>
         <div class="nk-comment-body md-body"></div>
-        <div class="nk-comment-acts"><button type="button" data-reply><i class="ms">reply</i>回复</button><span></span></div>
+        <div class="nk-comment-acts"><button type="button" data-reply>${nkIcon("reply")}回复</button><span></span></div>
       </div></div>`;
     li.querySelector(".nk-comment-head b").textContent = item.author;
     li.querySelector(".nk-comment-body").innerHTML = item.html;
@@ -215,8 +220,8 @@
             <div class="nk-comment-main">
               <p class="nk-comment-head"><b></b>${x.is_admin ? '<span class="nk-badge filled">博主</span>' : ""}<span class="dot">·</span><time></time></p>
               <div class="nk-comment-body md-body"></div>
-              <div class="nk-comment-acts"><button type="button" data-act="reply" data-author=""><i class="ms">reply</i>回复</button>
-              <button type="button" data-act="like" data-id="${x.id}"><i class="ms">favorite_border</i><i>${x.likes || 0}</i></button></div>
+              <div class="nk-comment-acts"><button type="button" data-act="reply" data-author="">${nkIcon("reply")}回复</button>
+              <button type="button" data-act="like" data-id="${x.id}">${nkIcon("favorite_border")}<i>${x.likes || 0}</i></button></div>
               <div class="nk-reply-slot" data-slot="${x.id}"></div>
             </div></div>`;
           li.querySelector("b").textContent = x.author;
@@ -243,14 +248,14 @@
       const r = await api(`${API}/comments/${id}/like`, { method: "POST" });
       if (r.ok) {
         btn.classList.add("did");
-        btn.innerHTML = `<i class="ms">favorite</i><i>${r.likes}</i>`;
+        btn.innerHTML = `${nkIcon("favorite")}<i>${r.likes}</i>`;
       }
     } catch { /* 忽略 */ }
   }
   async function likeNote(btn) {
     try {
       const r = await api(`${API}/notes/${btn.dataset.id}/like`, { method: "POST" });
-      if (r.ok) btn.innerHTML = `<i class="ms">favorite</i><i>${r.likes}</i>`;
+      if (r.ok) btn.innerHTML = `${nkIcon("favorite")}<i>${r.likes}</i>`;
       else toast(r.message || "已经赞过", true);
     } catch { /* 忽略 */ }
   }
@@ -263,7 +268,7 @@
     const el = document.createElement("div");
     el.className = "nk-reward";
     el.setAttribute("data-reward-pop", "");
-    el.innerHTML = `<div class="nk-reward-card"><button class="nk-icon-btn" data-act="reward-close"><i class="ms">close</i></button><div class="nk-reward-imgs"></div><p>感谢你的支持 ✨</p></div>`;
+    el.innerHTML = `<div class="nk-reward-card"><button class="nk-icon-btn" data-act="reward-close">${nkIcon("close")}</button><div class="nk-reward-imgs"></div><p>感谢你的支持 ✨</p></div>`;
     const box = el.querySelector(".nk-reward-imgs");
     if (we) box.insertAdjacentHTML("beforeend", `<figure><img src="${we}" alt="微信"><figcaption>微信</figcaption></figure>`);
     if (ali) box.insertAdjacentHTML("beforeend", `<figure><img src="${ali}" alt="支付宝"><figcaption>支付宝</figcaption></figure>`);

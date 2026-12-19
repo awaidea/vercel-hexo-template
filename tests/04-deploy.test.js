@@ -172,11 +172,18 @@ suite("contract / CSS 变量与主题一致性", () => {
     const missing = adminVars.filter((v) => !local.has(v));
     eq(missing.join(", "), "", `admin.css 使用了未定义变量：${missing.join(", ")}`);
   });
-  test("Material 图标类名统一，字体名与 @font-face 家族一致", () => {
-    has(css, '"Material Symbols Rounded"');
-    const layout = rd("src/views/layout.js");
-    has(layout, "iconFontName", "应把 material-symbols-rounded 归一化为注册字体名");
-    has(layout, ".ms");
+  test("内置图标：sprite 存在且源码不再引用任何图标字体", () => {
+    ok(existsSync(join(ROOT, "public", "icons.svg")), "缺少 public/icons.svg");
+    const sprite = rd("public/icons.svg");
+    has(sprite, '<symbol id="nk-i-');
+    ok((sprite.match(/<symbol /g) || []).length > 100, "字形数量过少");
+    notHas(css, "Material Symbols");
+    for (const f of ["src/views/layout.js", "src/views/admin.js", "public/site.js", "public/comments.js", "public/admin.css", "src/views/icons.js"]) {
+      notHas(rd(f), "fonts.googleapis.com/css2?family=Material");
+    }
+    has(css, ".nk-ic");
+    has(rd("src/views/icons.js"), "resolveIcon");
+    has(rd("src/views/layout.js"), "spriteHref");
   });
 });
 
@@ -413,6 +420,183 @@ await suite("export / CORS 与迁移脚本", async () => {
       ok(statSync(join(dir, "cli.db")).size > 4096, "数据库文件应被创建");
     } finally {
       await rm(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+/* ============ 本轮改动的设计与兼容性约束 ============ */
+await suite("design / 形状与导航", () => {
+  const fake = (over = {}) => {
+    const values = { ...defaultSettings(), ...over };
+    return {
+      values,
+      get(k, fb) {
+        return values[k] ?? fb ?? FIELDS.find((f) => f.key === k)?.default;
+      },
+      bool(k) {
+        return values[k] === true;
+      },
+      num(k) {
+        return Number(values[k]);
+      },
+    };
+  };
+
+  test("圆角尺度是 M3 原始值的一半，且随 family/缩放变化", () => {
+    const css = buildThemeCss(fake());
+    const px = (n) => Number(new RegExp(`--md-sys-shape-${n}: ([0-9.]+)px`).exec(css)[1]);
+    eq(px("xs"), 7);
+    eq(px("sm"), 10);
+    eq(px("md"), 15);
+    eq(px("lg"), 21);
+    eq(px("xl"), 28);
+    eq(px("xxl"), 36);
+    ok(px("xs") < px("sm") && px("lg") < px("xl") && px("xl") < px("xxl"), "尺度应递增");
+    match(/--md-sys-shape-full: 999px/, css, "胶囊值不参与减半");
+    const small = buildThemeCss(fake({ "theme.radius_scale": 50 }));
+    eq(Number(new RegExp("--md-sys-shape-lg: ([0-9.]+)px").exec(small)[1]), 10.5);
+    const flat = buildThemeCss(fake({ "theme.radius": "sharp" }));
+    eq(Number(new RegExp("--md-sys-shape-lg: ([0-9.]+)px").exec(flat)[1]), 8);
+    const blob = /--md-sys-shape-corner-blob: ([^;]+);/.exec(css)[1];
+    const values = blob.split("/").map((x) => x.trim().split(/\s+/).filter(Boolean)).flat();
+    eq(values.length, 8, "花形应输出 4+4 个 border-radius 值");
+    ok(blob.includes("/"), "花形应使用斜杠分隔水平/垂直半径");
+  });
+
+  test("低分辨率导航：文字靠左、图标靠右", () => {
+    const sheet = rd("public/site.css");
+    const seg = /@media \(max-width: 900px\) \{([\s\S]*?)\n\}/.exec(sheet);
+    ok(seg, "缺少 900px 断点");
+    has(seg[1], ".nk-nav-item { flex-direction: row-reverse");
+    has(seg[1], ".nk-drawer-item { flex-direction: row-reverse");
+    has(seg[1], ".nk-brand { flex: 1");
+    has(sheet, "@media (max-width: 880px)");
+    const admin = rd("public/admin.css");
+    has(admin, ".nav-item { flex-direction: row-reverse");
+  });
+
+  test("图标外观变量注入到页面（无字体外链）", async () => {
+    const { makeApp, dispose } = await import("./helpers/app.js");
+    const { dispatch } = await import("../src/core/http.js");
+    const { Client } = await import("./harness.js");
+    const app = await makeApp("icons");
+    try {
+      await app.markInstalled();
+      const { hashPassword, uid } = await import("../src/core/util.js");
+      await app.store.users.insert({ id: uid(20), username: "admin", email: "i@b.co", password: await hashPassword("Icons-Pass-99"), display_name: "I", avatar: "", bio: "", role: "owner", provider: "local", status: "active", pwd_version: 0, created_at: new Date().toISOString(), last_login: "" });
+      const cli = new Client((req, res) => (setSprite(app), dispatch(app, req, res)));
+      await cli.post("/admin/login", { form: { username: "admin", password: "Icons-Pass-99" } });
+      const home = await cli.get("/");
+      has(home.text, "--nk-icon-stroke:1.80");
+      has(home.text, '<svg class="nk-ic ms"');
+      has(home.text, "#nk-i-");
+      notHas(home.text, "family=Material+Symbols");
+      const svg = await cli.get("/_nk/icons.svg");
+      eq(svg.status, 200);
+      has(String(svg.headers["content-type"]), "image/svg+xml");
+      const admin = await cli.get("/admin");
+      has(admin.text, "--nk-icon-stroke");
+      notHas(admin.text, "family=Material+Symbols");
+      await app.settings.set("icon.strength", "2.4");
+      await app.settings.set("icon.caps", "square");
+      const tuned = await cli.get("/");
+      has(tuned.text, "--nk-icon-stroke:2.40");
+      has(tuned.text, "--nk-icon-cap:square");
+    } finally {
+      await dispose(app);
+    }
+  });
+
+  test("源码引用的每个图标名都有字形（不会退化成文字）", async () => {
+    const { resolveIcon, ICONS } = await import("../src/views/icons.js");
+    const { readdirSync } = await import("node:fs");
+    const root = resolve(import.meta.dirname, "..");
+    const walk = (dir, out = []) => {
+      for (const ent of readdirSync(dir, { withFileTypes: true })) {
+        if (["node_modules", ".git", ".testrun", "dist"].includes(ent.name)) continue;
+        const p = join(dir, ent.name);
+        if (ent.isDirectory()) walk(p, out);
+        else if (ent.name.endsWith(".js")) out.push(p);
+      }
+      return out;
+    };
+    const used = new Set();
+    // 只统计真正参与渲染的源码目录，测试里的字面量不算引用
+    for (const base of ["src", "public"]) {
+      for (const p of walk(join(root, base))) {
+        const t = readFileSync(p, "utf8");
+        for (const m of t.matchAll(/\bicon(?:Tag)?\(\s*"([a-z_0-9]+)"/g)) used.add(m[1]);
+        for (const m of t.matchAll(/\bnkIcon\(\s*"([a-z_0-9]+)"/g)) used.add(m[1]);
+        for (const m of t.matchAll(/icon:\s*"([a-z_0-9]+)"/g)) used.add(m[1]);
+      }
+    }
+    const missing = [...used].filter((n) => resolveIcon(n) === "dot" && !ICONS[n]);
+    eq(missing.join(", "), "", `这些图标名没有字形：${missing.join(", ")}`);
+    ok(used.size > 40, `扫描到的图标名过少：${used.size}`);
+    ok(Object.keys(ICONS).length >= used.size, "精灵应覆盖全部引用");
+  });
+
+  function setSprite(app) {
+    return import("../src/views/icons.js").then((m) => m.setSpriteUrl(app.assets.syncUrl("icons.svg")));
+  }
+});
+
+await suite("compat / Neon 与 TiDB", () => {
+  test("DDL 在 pg/mysql 下不超出索引键上限，且类型映射正确", async () => {
+    const { createStatements, indexBudgetIssues } = await import("../src/core/db.js");
+    for (const d of ["pg", "mysql"]) {
+      eq(indexBudgetIssues(d).length, 0, `${d} 存在超过 3072 字节的索引键`);
+      const ddl = createStatements(d);
+      const users = ddl.tables.find((t) => t.name === "nk_users").sql;
+      const terms = ddl.tables.find((t) => t.name === "nk_terms").sql;
+      const comments = ddl.tables.find((t) => t.name === "nk_comments").sql;
+      has(users, "VARCHAR(64)");
+      ok(/VARCHAR\(150\)/.test(terms), "参与唯一索引的短串必须是定长 VARCHAR");
+      ok(/VARCHAR\(150\)/.test(users), "username/email 索引列需定长");
+      has(comments, d === "mysql" ? "LONGTEXT" : "TEXT");
+    }
+    const mysql = createStatements("mysql").tables.map((t) => t.sql).join("\n");
+    has(mysql, "ENGINE=InnoDB");
+    has(mysql, "utf8mb4");
+    notHas(mysql, "AUTOINCREMENT");
+    const pg = createStatements("pg").tables.map((t) => t.sql).join("\n");
+    ok(!/UNSIGNED|ENGINE=/.test(pg), "pg 不应混入 MySQL 语法");
+  });
+
+  test("连接串识别与 TLS 默认（Neon / Supabase 强制加密，自托管不强开）", async () => {
+    const { dialectOf, needsTls } = await import("../src/core/db.js");
+    eq(dialectOf("postgresql://u:p@ep-x.us-east-2.aws.neon.tech/db"), "pg");
+    eq(dialectOf("postgres://u:p@db.abc.supabase.co:5432/postgres"), "pg");
+    eq(dialectOf("mysql://u:p@tidb.internal:4000/blog"), "mysql");
+    eq(dialectOf("mariadb://u:p@h:3306/db"), "mysql");
+    eq(dialectOf("libsql://x.turso.io"), "libsql");
+    eq(dialectOf("./data/nekolog.db"), "sqlite");
+    eq(needsTls("postgresql://u:p@ep-x.neon.tech/db"), true);
+    eq(needsTls("postgresql://u:p@aws-0.pooler.supabase.com:6543/db"), true);
+    eq(needsTls("postgresql://u:p@h/db?sslmode=require"), true);
+    eq(needsTls("postgresql://u:p@127.0.0.1:5432/db"), false);
+    eq(needsTls("mysql://u:p@tidb.internal:4000/db"), false);
+  });
+
+  test("TiDB/MySQL 布尔与整型读取归一为数字（模板不会出现 true/false 文本）", async () => {
+    const { makeApp, dispose } = await import("./helpers/app.js");
+    const app = await makeApp("boolcast");
+    try {
+      const { savePost } = await import("../src/core/models.js");
+      const p = await savePost(app.store, null, { kind: "post", title: "布尔", content: "x", status: "publish", allow_comment: true, featured: false });
+      const row = await app.store.posts.findOne({ id: p.id });
+      eq(Number(row.allow_comment), 1);
+      eq(Number(row.featured), 0);
+      eq(typeof row.allow_comment !== "boolean", true);
+      const { normalizeValue } = await import("../src/core/db.js");
+      eq(normalizeValue(true, "mysql"), 1);
+      eq(normalizeValue(false, "mysql"), 0);
+      eq(normalizeValue(true, "pg"), true);
+      eq(normalizeValue(false, "sqlite"), 0);
+      eq(normalizeValue(undefined, "pg"), null);
+      eq(JSON.parse(normalizeValue({ a: 1 }, "mysql")).a, 1);
+    } finally {
+      await dispose(app);
     }
   });
 });

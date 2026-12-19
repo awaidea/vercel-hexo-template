@@ -10,6 +10,9 @@ import { excerpt, iso, parseFrontmatter, slugify, toDate } from "../core/util.js
 import { convertHexoTags, hexoTagSummary } from "./hexo-tags.js";
 
 const ALIAS_COVER = ["cover", "photo", "top_img", "banner", "image"];
+// 说明性文件不得被当作文章导入（导出包里会带 NEKOLOG_EXPORT.md / README.md）
+const SKIP_FILES = /(^|\/)(NEKOLOG_EXPORT|README|LICENSE|CHANGELOG|CONTRIBUTING)([.-][^/]*)?\.md$/i;
+const isDoc = (name) => /\.(md|markdown)$/i.test(String(name || "")) && !SKIP_FILES.test(String(name || ""));
 const ALIAS_STICKY = ["sticky", "topo", "pin"];
 
 /**
@@ -128,11 +131,17 @@ async function collectDocuments(opt, log) {
     if (/\.zip$/i.test(f.name)) {
       const entries = readZip(f.data);
       for (const e of entries) {
-        if (/\.(md|markdown)$/i.test(e.name)) docs.push({ rel: e.name, text: e.text, mtime: e.date });
+        if (!isDoc(e.name)) continue;
+        if (SKIP_FILES.test(e.name)) { log.push(`跳过说明文件 ${e.name}`); continue; }
+        docs.push({ rel: e.name, text: e.text, mtime: e.date });
       }
       continue;
     }
     if (!/\.(md|markdown|txt)$/i.test(f.name)) continue;
+    if (SKIP_FILES.test(f.name)) {
+      log.push(`跳过说明文件 ${f.name}`);
+      continue;
+    }
     docs.push({ rel: f.name, text: f.data.toString("utf8") });
   }
   if (opt.dir) {
@@ -165,7 +174,7 @@ async function collectDocuments(opt, log) {
       if (st.isDirectory()) {
         if ([".git", "node_modules", "_data", "uploads"].includes(name)) continue;
         walk(p, root, out, accept, depth + 1);
-      } else if (accept(p)) {
+      } else if (accept(p) && !SKIP_FILES.test(p)) {
         try {
           out.push({ rel: p.slice(root.length + 1), text: readFileSync(p, "utf8"), mtime: st.mtime, permalinkGuess: permalinkGuess(p, root) });
         } catch (e) {

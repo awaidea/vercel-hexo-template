@@ -143,12 +143,23 @@ function limitSat(seed) {
   return { ...seed, C: Math.min(seed.C, 0.3) };
 }
 
-/** M3 Expressive 形状族（非对称花形通过 --shape-* 在组件里组合） */
+/**
+ * M3 Expressive 形状族（非对称花形通过 --shape-* 在组件里组合）
+ * 取原始 M3 尺度的一半：保持层次感但视觉上更收敛、信息密度更高。
+ * full 仍为胶囊值，用于按钮/芯片，不参与减半。
+ */
+const HALF = 0.5;
 const SHAPES = {
   sharp: { xs: 4, sm: 8, md: 12, lg: 16, xl: 20, xxl: 28, full: 32 },
   soft: { xs: 8, sm: 12, md: 18, lg: 24, xl: 30, xxl: 38, full: 44 },
   round: { xs: 12, sm: 18, md: 26, lg: 34, xl: 44, xxl: 56, full: 999 },
   expressive: { xs: 14, sm: 20, md: 30, lg: 42, xl: 56, xxl: 72, full: 999 },
+};
+const shapeOf = (family) => {
+  const base = SHAPES[family] || SHAPES.expressive;
+  const out = {};
+  for (const [k, v] of Object.entries(base)) out[k] = k === "full" ? v : v * HALF;
+  return out;
 };
 /** M3 Typography Scale（rem），labelSmall -> displayLarge */
 const TYPE = {
@@ -196,7 +207,7 @@ export function buildThemeCss(s) {
   };
   const roles = colorRoles(g("theme.seed") || "#6750A4", g("theme.seed_dark"));
   const scale = clampNum(num("theme.radius_scale", 100), 40, 200, 100) / 100;
-  const shape = SHAPES[g("theme.radius")] || SHAPES.expressive;
+  const shape = shapeOf(g("theme.radius"));
   const fontScale = clampNum(num("theme.font_scale", 100), 70, 160, 100) / 100;
   const glass = g("theme.glass");
   const glassOpacity = clampNum(num("theme.glass_opacity", 78), 20, 100, 78) / 100;
@@ -210,9 +221,9 @@ export function buildThemeCss(s) {
       .join("\n  ");
 
   const vars = [
-    ...Object.entries(shape).map(([k, v]) => [`--md-sys-shape-${k}`, `${(v * scale).toFixed(1)}px`]),
-    [`--md-sys-shape-corner-blob`, `${(shape.lg * scale).toFixed(1)}px ${(shape.xl * 0.35 * scale).toFixed(1)}px ${shape.xxl * scale}px ${(shape.md * 0.5).toFixed(1)}px / ${shape.xl * scale}px ${(shape.md * 0.6).toFixed(1)}px ${(shape.lg * 0.8).toFixed(1)}px ${(shape.xxl * 0.5).toFixed(1)}px`],
-    [`--md-sys-shape-corner-leaf`, `${shape.xxl * scale}px ${shape.md * scale}px ${shape.xxl * scale}px ${shape.md * scale}px / ${shape.md * scale}px ${shape.xxl * scale}px ${shape.md * scale}px ${shape.xxl * scale}px`],
+    ...Object.entries(shape).map(([k, v]) => [`--md-sys-shape-${k}`, k === "full" ? `${v}px` : `${(v * scale).toFixed(1)}px`]),
+    [`--md-sys-shape-corner-blob`, `${(shape.lg * scale).toFixed(1)}px ${(shape.xl * 0.35 * scale).toFixed(1)}px ${(shape.xxl * scale).toFixed(1)}px ${(shape.md * 0.5 * scale).toFixed(1)}px / ${(shape.xl * scale).toFixed(1)}px ${(shape.md * 0.6 * scale).toFixed(1)}px ${(shape.lg * 0.8 * scale).toFixed(1)}px ${(shape.xxl * 0.5 * scale).toFixed(1)}px`],
+    [`--md-sys-shape-corner-leaf`, `${(shape.xxl * scale).toFixed(1)}px ${(shape.md * scale).toFixed(1)}px ${(shape.xxl * scale).toFixed(1)}px ${(shape.md * scale).toFixed(1)}px / ${(shape.md * scale).toFixed(1)}px ${(shape.xxl * scale).toFixed(1)}px ${(shape.md * scale).toFixed(1)}px ${(shape.xxl * scale).toFixed(1)}px`],
     ...Object.entries(TYPE).flatMap(([k, [size, lh, ls]]) => [
       [`--md-sys-typescale-${k.replace(/_/g, "-")}-size`, `calc(${size}rem * ${fontScale})`],
       [`--md-sys-typescale-${k.replace(/_/g, "-")}-line`, `${(lh / size).toFixed(3)}`],
@@ -236,6 +247,11 @@ export function buildThemeCss(s) {
     [`--nk-bg-opacity`, (clampNum(num("theme.bg_opacity", 22), 0, 100, 22) / 100).toFixed(3)],
     [`--nk-bg-blur`, `${clampNum(num("theme.bg_blur", 0), 0, 40, 0)}px`],
     [`--nk-content-width`, `${clampNum(num("theme.content_width", 1180), 720, 1900, 1180)}px`],
+    [`--nk-icon-size`, `${(clampNum(num("icon.scale", 100), 70, 160, 100) / 100).toFixed(3)}em`],
+    [`--nk-icon-offset`, `${(clampNum(num("icon.offset", -12), -30, 10, -12) / 100).toFixed(3)}em`],
+    [`--nk-icon-stroke`, clampNum(num("icon.strength", 1.8), 1, 2.6, 1.8).toFixed(2)],
+    [`--nk-icon-cap`, ["round", "square", "butt"].includes(g("icon.caps")) ? g("icon.caps") : "round"],
+    [`--nk-icon-fill`, g("icon.fill") === "soft" ? "0.14" : "0"],
     [`--nk-card-gap`, `${clampNum(num("theme.card_gap", 20), 0, 56, 20)}px`],
     [`--nk-elev-1`, "0 1px 2px rgba(0,0,0,.14), 0 1px 3px 1px rgba(0,0,0,.08)"],
     [`--nk-elev-2`, "0 1px 2px rgba(0,0,0,.16), 0 2px 6px 2px rgba(0,0,0,.10)"],
@@ -264,7 +280,8 @@ export function themeRuntimeConfig(s) {
     glass: s.get("theme.glass"),
     bgImage: s.get("theme.bg_image"),
     bgRandom: s.bool("theme.bg_random"),
-    iconFont: s.get("theme.icon_font"),
+    sprite: "", // 由视图层注入（带内容指纹）
+    iconStroke: Number(s.get("icon.strength")) || 1.8,
     search: s.bool("site.search_enabled"),
     paths: { post: s.get("page.post_prefix"), notes: s.get("page.notes_path") },
   };

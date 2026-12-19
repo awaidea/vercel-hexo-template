@@ -43,7 +43,26 @@ img, video { max-width: 100%; height: auto; display: block; }
 ::-webkit-scrollbar-thumb { background: color-mix(in oklab, var(--md-sys-color-outline) 55%, transparent); border-radius: 999px; border: 3px solid transparent; background-clip: padding-box; }
 ::-webkit-scrollbar-track { background: transparent; }
 
-.ms { font-family: "Material Symbols Rounded", "Material Symbols Outlined", "Material Symbols Sharp", sans-serif; }
+/* 内置图标：SVG symbol 引用，尺寸由所在文本字号 × 系数决定（见 icon.scale） */
+.nk-ic,
+i.ms {
+  width: var(--nk-icon-size, 1em);
+  height: var(--nk-icon-size, 1em);
+  flex: none;
+  display: inline-block;
+  vertical-align: var(--nk-icon-offset, -0.12em);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: var(--nk-icon-stroke, 1.8);
+  stroke-linecap: var(--nk-icon-cap, round);
+  stroke-linejoin: round;
+  overflow: visible;
+}
+.nk-sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
+.nk-ic.is-fill path,
+i.ms.is-fill path { fill: currentColor; fill-opacity: var(--nk-icon-fill, 0.16); }
+/* 精灵未就绪时不留空白：短暂显示占位点，避免布局抖动 */
+.nk-ic[hidden], i.ms[hidden] { visibility: hidden; }
 
 .nk-hide-sm { display: inline; }
 .mono { font-family: var(--md-sys-typescale-font-mono); }
@@ -623,6 +642,15 @@ img, video { max-width: 100%; height: auto; display: block; }
   .nk-sidebar { position: static; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .nk-cards.layout-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+@media (max-width: 900px) {
+  /* 低分辨率：导航文字靠左、图标靠右（与宽屏的"图标+文字"顺序相反） */
+  .nk-nav-item { flex-direction: row-reverse; justify-content: flex-end; gap: 8px; }
+  .nk-drawer-item { flex-direction: row-reverse; justify-content: space-between; text-align: start; }
+  .nk-drawer-item .ms { margin-left: auto; }
+  .nk-brand { flex: 1 1 auto; min-width: 0; }
+  .nk-brand-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .nk-actions { flex: none; margin-left: 4px; }
+}
 @media (max-width: 880px) {
   .nk-menu-btn { display: inline-grid; }
   .nk-nav { display: none; }
@@ -693,16 +721,10 @@ img, video { max-width: 100%; height: auto; display: block; }
 .hx-note.hx-faq { background: var(--md-sys-color-tertiary-container); border-color: var(--md-sys-color-tertiary); }
 .hx-note.hx-flat { border-radius: 0; border-inline-width: 4px; }
 .hx-note.hx-simple { background: transparent; }
+.hx-note.hx-simple .hx-note-ic { display: none; }
 .hx-note.hx-hides > :first-child { display: none; }
-.hx-note::before {
-  font-family: "Material Symbols Rounded", sans-serif; display: block; margin-bottom: 6px; font-size: 20px; opacity: .9;
-}
-.hx-note.hx-warning::before { content: "warning"; }
-.hx-note.hx-danger::before, .hx-note.hx-error::before { content: "error"; }
-.hx-note.hx-success::before { content: "task_alt"; }
-.hx-note.hx-info::before, .hx-note.hx-primary::before { content: "info"; }
-.hx-note.hx-default::before { content: "sticky_note_2"; }
-.hx-note.hx-faq::before { content: "help"; }
+.hx-note-ic { display: block; margin-bottom: 7px; opacity: .92; }
+.hx-note-ic .nk-ic { width: 1.25em; height: 1.25em; }
 a.hx-btn {
   display: inline-flex; align-items: center; gap: 6px; margin: 4px 8px 4px 0; padding: 10px 20px;
   border-radius: var(--md-sys-shape-full); background: var(--md-sys-color-primary); color: var(--md-sys-color-on-primary); font-weight: 700;

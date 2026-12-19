@@ -3,7 +3,8 @@
 
 import { esc, escAttr, fmtDate, fromNow } from "../core/util.js";
 import { SECTIONS } from "../core/defaults.js";
-import { asset } from "./layout.js";
+import { asset, spriteHref, iconVars } from "./layout.js";
+import { icon } from "./icons.js";
 
 export const ADMIN_CSS = "/_nk/admin.css";
 
@@ -13,16 +14,17 @@ export function adminShell({ c, app, title, section, body, wide = false, tabs = 
   const user = c.state.user || {};
   const nav = SECTIONS.map(
     (x) => `<a class="nav-item${section === x.id ? " on" : ""}" href="${escAttr(base)}/${x.id === "dashboard" ? "" : x.id}">
-      <i class="ms">${esc(x.icon)}</i><span>${esc(x.label)}</span></a>`
+      ${icon(x.icon)}<span>${esc(x.label)}</span></a>`
   ).join("");
   return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
 <title>${esc(title)} · 管理后台</title>
 <link rel="icon" href="${escAttr(s.get("brand.favicon") || "data:,")}">
-${String(s.get("theme.icon_cdn") || "").trim() ? `<link rel="stylesheet" href="${escAttr(String(s.get("theme.icon_cdn")).trim())}">` : ""}
+<style>${iconVars(s)}</style>
 <link rel="stylesheet" href="${asset(app, "admin.css")}">
 </head>
+<script>window.__NK_SPRITE__="${spriteHref(app, s)}";</script>
 <body data-admin="${esc(section)}">
 <a class="skip" href="#main">跳到主内容</a>
 <div class="a-wrap">
@@ -41,19 +43,19 @@ ${String(s.get("theme.icon_cdn") || "").trim() ? `<link rel="stylesheet" href="$
         ${tabs ? `<div class="a-tabs">${tabs.map((t) => `<a class="${t.on ? "on" : ""}" href="${escAttr(t.href)}">${esc(t.label)}${t.count !== undefined ? `<i>${t.count}</i>` : ""}</a>`).join("")}</div>` : ""}
       </div>
       <div class="a-top-r">
-        <a class="ghost" href="/" target="_blank" rel="noopener"><i class="ms">open_in_new</i>查看站点</a>
+        <a class="ghost" href="/" target="_blank" rel="noopener">${icon("open_in_new")}查看站点</a>
         <span class="who">${esc(user.display_name || user.username || "")}</span>
-        <form method="post" action="${escAttr(base)}/logout"><button class="ghost" type="submit"><i class="ms">logout</i>退出</button></form>
+        <form method="post" action="${escAttr(base)}/logout"><button class="ghost" type="submit">${icon("logout")}退出</button></form>
       </div>
     </header>
     <main class="a-body${wide ? " wide" : ""}" id="main">
-      ${c.flash?.msg ? `<div class="flash ok"><i class="ms">task_alt</i>${esc(c.flash.msg)}</div>` : ""}
-      ${c.flash?.err ? `<div class="flash err"><i class="ms">error</i>${esc(c.flash.err)}</div>` : ""}
+      ${c.flash?.msg ? `<div class="flash ok">${icon("task_alt")}${esc(c.flash.msg)}</div>` : ""}
+      ${c.flash?.err ? `<div class="flash err">${icon("error")}${esc(c.flash.err)}</div>` : ""}
       ${body}
     </main>
   </div>
 </div>
-<script>window.NK_ADMIN=${JSON.stringify({ base, csrf: c.state.csrf || "", api: "/api/v1", section })};</script>
+<script>window.NK_ADMIN=${JSON.stringify({ base, csrf: c.state.csrf || "", api: "/api/v1", section, sprite: spriteHref(app, s) })};</script>
 <script src="${asset(app, "admin.js")}" defer></script>
 </body></html>`;
 }
@@ -64,13 +66,13 @@ export function loginPage({ app, error = "", next = "", csrf = "" }) {
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
 <title>登录 · NekoLog</title>
-${String(s.get("theme.icon_cdn") || "").trim() ? `<link rel="stylesheet" href="${escAttr(String(s.get("theme.icon_cdn")).trim())}">` : ""}
+<style>${iconVars(s)}</style>
 <link rel="stylesheet" href="${asset(app, "admin.css")}"></head>
 <body class="login">
 <main class="login-card">
   <div class="login-mark"><span class="dot"></span>NekoLog</div>
   <p class="login-sub">${esc(s.get("site.title"))} 管理后台</p>
-  ${error ? `<div class="flash err"><i class="ms">error</i>${esc(error)}</div>` : ""}
+  ${error ? `<div class="flash err">${icon("error")}${esc(error)}</div>` : ""}
   <form method="post" action="">
     <input type="hidden" name="next" value="${escAttr(next)}">
     <label><span>登录名</span><input name="username" autocomplete="username" autofocus required></label>
@@ -96,11 +98,11 @@ export function dashboard({ app, stats, pending, drafts, recent, activity, env }
   ];
   return `
   <div class="grid stats">${cards
-    .map((x) => `<a class="stat" href="${escAttr(x.to)}"><i class="ms">${x.icon}</i><b>${esc(String(x.v ?? 0))}</b><span>${esc(x.label)}</span></a>`)
+    .map((x) => `<a class="stat" href="${escAttr(x.to)}">${icon(x.icon)}<b>${esc(String(x.v ?? 0))}</b><span>${esc(x.label)}</span></a>`)
     .join("")}</div>
   <div class="two-col">
     <section class="panel">
-      <h2><i class="ms">history</i>最近更新的内容</h2>
+      <h2>${icon("history")}最近更新的内容</h2>
       ${recent.length ? `<table class="tbl"><tbody>${recent
           .map(
             (p) => `<tr><td><a href="${escAttr(`${base}/edit/${p.id}`)}">${esc(p.title)}</a><em class="kind ${esc(p.kind)}">${p.kind === "page" ? "页面" : "文章"}</em></td>
@@ -109,24 +111,24 @@ export function dashboard({ app, stats, pending, drafts, recent, activity, env }
           .join("")}</tbody></table>` : `<p class="empty">还没有内容，先导入 Hexo 文章或新建一篇。</p>`}
     </section>
     <section class="panel">
-      <h2><i class="ms">info</i>运行环境</h2>
+      <h2>${icon("info")}运行环境</h2>
       <ul class="kv"><li>Node<span>${esc(env.node)}</span></li>
         <li>数据库<span>${esc(env.dialect)}${env.redis ? " · Redis 已连接" : " · 内存缓存"}</span></li>
         <li>存储<span>${esc(env.storage)}${env.storage === "local" ? "（Serverless 下建议 S3）" : ""}</span></li>
         <li>人机验证<span>${esc(env.captcha)}</span></li>
         <li>反垃圾<span>${env.akismet ? "Akismet 已启用" : "本地规则"}</span></li>
         <li>平台<span>${esc(env.platform)}</span></li></ul>
-      ${env.warn ? `<p class="warn"><i class="ms">warning</i>${esc(env.warn)}</p>` : ""}
+      ${env.warn ? `<p class="warn">${icon("warning")}${esc(env.warn)}</p>` : ""}
       <div class="links-row">
-        <a class="chip" href="${escAttr(`${base}/appearance`)}"><i class="ms">palette</i>外观</a>
-        <a class="chip" href="${escAttr(`${base}/tools`)}"><i class="ms">import_export</i>Hexo 导入</a>
-        <a class="chip" href="${escAttr(`${base}/docs`)}"><i class="ms">menu_book</i>设置文档</a>
-        <a class="chip" href="${escAttr(`${base}/integrations`)}"><i class="ms">extensions</i>集成</a>
+        <a class="chip" href="${escAttr(`${base}/appearance`)}">${icon("palette")}外观</a>
+        <a class="chip" href="${escAttr(`${base}/tools`)}">${icon("import_export")}Hexo 导入</a>
+        <a class="chip" href="${escAttr(`${base}/docs`)}">${icon("menu_book")}设置文档</a>
+        <a class="chip" href="${escAttr(`${base}/integrations`)}">${icon("extensions")}集成</a>
       </div>
     </section>
   </div>
   <section class="panel">
-    <h2><i class="ms">fact_check</i>操作日志</h2>
+    <h2>${icon("fact_check")}操作日志</h2>
     ${activity.length ? `<table class="tbl"><thead><tr><th>时间</th><th>级别</th><th>操作</th><th>详情</th><th>IP</th></tr></thead><tbody>${activity
       .map(
         (a) => `<tr><td class="time">${fmtDate(a.created_at, "MM-DD HH:mm")}</td><td class="lv ${esc(a.level)}">${esc(a.level)}</td><td>${esc(a.action)}</td><td class="mono">${esc(String(a.detail || "").slice(0, 90))}</td><td class="mono">${esc(a.ip || "")}</td></tr>`
@@ -149,7 +151,7 @@ export function table({ app, rows, cols, actions = [], base, empty: emptyText = 
           ? `<td class="acts">${actions
               .map(
                 (a) =>
-                  `<button class="mini ${esc(a.cls || "")}" data-action="${esc(a.id)}" data-id="${escAttr(r.id)}" data-href="${escAttr(typeof a.href === "function" ? a.href(r) : a.href || "")}"${a.confirm ? ` data-confirm="${escAttr(a.confirm)}"` : ""}><i class="ms">${esc(a.icon)}</i>${esc(a.label)}</button>`
+                  `<button class="mini ${esc(a.cls || "")}" data-action="${esc(a.id)}" data-id="${escAttr(r.id)}" data-href="${escAttr(typeof a.href === "function" ? a.href(r) : a.href || "")}"${a.confirm ? ` data-confirm="${escAttr(a.confirm)}"` : ""}>${icon(a.icon)}${esc(a.label)}</button>`
               )
               .join("")}</td>`
           : ""

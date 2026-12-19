@@ -3,6 +3,7 @@
 // 站点图标类资源一律由用户配置，未设置时只输出文字，不生成任何占位图形。
 
 import { esc, escAttr, safeHtml } from "../core/util.js";
+import { icon, iconTag } from "./icons.js";
 
 /** 静态资源 URL（带内容指纹，可安全长缓存） */
 export function asset(app, name) {
@@ -15,13 +16,13 @@ export function shell({ c, app, title, desc, canonical, body, extraHead = "", bo
   const info = app.info();
   const host = info.url || `${c.protocol}://${c.host}`;
   const mode = s.get("theme.mode") || "auto";
-  const iconFont = iconFontName(s.get("theme.icon_font"));
-  const iconCdn = String(s.get("theme.icon_cdn") || "").trim();
+  const sprite = spriteHref(app, s);
   const fontCdn = String(s.get("theme.font_cdn") || "").trim();
   const social = json(s.get("site.social"), []);
   const flags = json(s.get("adv.feature_flags"), []);
   const runtime = {
     ...app.theme.runtime(),
+    sprite,
     admin: s.get("security.admin_path") || "/admin",
     csrf: c.state?.csrf || "",
     api: String(s.get("site.api_base") || "").replace(/\/+$/, "") + "/api/v1",
@@ -64,27 +65,27 @@ ${favicon ? `<link rel="icon" href="${escAttr(favicon)}">` : `<link rel="icon" h
 ${metaOg(c, app, { title, desc, canonical: canonical || host + c.path, image: s.get("brand.og_image") })}
 ${flags.includes("pwa") ? `<link rel="manifest" href="/manifest.webmanifest">` : ""}
 ${fontCdn ? `<link rel="preconnect" href="${escAttr(origin(fontCdn))}" crossorigin><link rel="stylesheet" href="${escAttr(fontCdn)}">` : ""}
-${iconCdn ? `<link rel="stylesheet" href="${escAttr(iconCdn)}">` : ""}
+<link rel="preload" href="${escAttr(sprite)}" as="image" type="image/svg+xml">
 <style id="nk-theme">${app.theme.css()}</style>
 <link rel="stylesheet" href="${asset(app, "site.css")}">
 ${extraHead}
 ${String(s.get("theme.head_extra") || "").trim()}
 ${s.get("theme.custom_css") ? `<style id="nk-custom-css">${safeHtml(String(s.get("theme.custom_css")))}</style>` : ""}
 ${jsonLd ? `<script type="application/ld+json">${JSON.stringify(jsonLd).replace(/</g, "\\u003c")}</script>` : ""}
-<style>.ms,.ms-rounded{font-family:'${esc(iconFont)}';font-weight:normal;font-style:normal;line-height:1;letter-spacing:normal;text-transform:none;display:inline-block;white-space:nowrap;word-wrap:normal;direction:ltr;font-feature-settings:'liga';-webkit-font-smoothing:antialiased;font-variation-settings:'FILL' 0,'wght' 400,'GRAD' 0,'opsz' 24}</style>
+<style>${iconVars(s)}</style>
 </head>
 <body class="${esc(bodyClass)}" data-mount="${esc(mount)}" data-bg-random="${s.bool("theme.bg_random") ? "1" : "0"}">
 <a class="skip-link" href="#main">跳到主要内容</a>
 <div class="nk-bg" aria-hidden="true"></div>
 <div class="nk-bg-veil" aria-hidden="true"></div>
-<div class="nk-shell">
+${sprite.length ? "" : ""}<div class="nk-shell">
 ${header(c, app, { logo, logoDark, favicon, social, info })}
 <div class="nk-frame" id="app">
 ${body}
 </div>
 ${footer(c, app)}
 </div>
-${s.get("layout.backtop") ? `<button class="nk-backtop" type="button" data-act="backtop" aria-label="返回顶部"><i class="ms">keyboard_arrow_up</i></button>` : ""}
+${s.get("layout.backtop") ? `<button class="nk-backtop" type="button" data-act="backtop" aria-label="返回顶部">${icon("keyboard_arrow_up")}</button>` : ""}
 <script>window.NEKOLOG = ${JSON.stringify(runtime).replace(/</g, "\\u003c")};</script>
 <script src="${asset(app, "site.js")}" defer></script>
 ${s.get("comment.enabled") ? `<script src="${asset(app, "comments.js")}" defer></script>` : ""}
@@ -111,15 +112,37 @@ function externalComments(s) {
     .join("\n");
 }
 
-/** material-symbols-rounded -> "Material Symbols Rounded"（@font-face 注册名） */
-function iconFontName(v) {
-  const raw = String(v || "material-symbols-rounded").trim();
-  if (/["']/.test(raw)) return raw.replace(/["']/g, "");
-  return raw
-    .split(/[-_ ]+/)
-    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
-    .join(" ");
+/** 图标精灵地址（带内容指纹，可长缓存） */
+export function spriteHref(app, s) {
+  const custom = String(s.get("icon.sprite") || "").trim();
+  if (custom && custom !== "/_nk/icons.svg") return custom;
+  return app.assets ? app.assets.syncUrl("icons.svg") : "/_nk/icons.svg";
 }
+
+/** 图标外观变量：尺寸跟随字号，线宽/线帽/基线可调 */
+export function iconVars(s) {
+  const num = (k, d, min, max) => {
+    const n = Number(s.get(k));
+    return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : d;
+  };
+  const strength = num("icon.strength", 1.8, 1, 2.6);
+  const scale = num("icon.scale", 100, 70, 160) / 100;
+  const offset = num("icon.offset", -12, -30, 10) / 100;
+  const caps = ["round", "square", "butt"].includes(s.get("icon.caps")) ? s.get("icon.caps") : "round";
+  const fill = s.get("icon.fill") === "soft" ? ".14" : "0";
+  return [
+    ":root{",
+    `--nk-icon-size:${scale.toFixed(3)}em;`,
+    `--nk-icon-offset:${(offset * 100).toFixed(1)}%;`,
+    `--nk-icon-stroke:${strength.toFixed(2)};`,
+    `--nk-icon-cap:${caps};`,
+    `--nk-icon-fill:${fill};`,
+    "}",
+    ".nk-ic .mk{fill:currentColor;fill-opacity:var(--nk-icon-fill);stroke:none}",
+  ].join("");
+}
+
+/** sprite 里存在实心副本的图标名（用于 soft 填充） */
 
 /** 渐进增强脚本：仅按开关注入，不加载即零成本 */
 function progressive(flags, s) {
@@ -193,16 +216,16 @@ export function header(c, app, { logo, logoDark, social, info }) {
       ${list
         .map(
           (n) =>
-            `<a class="nk-nav-item${isCurrent(c, n.url) ? " is-active" : ""}" href="${escAttr(n.url)}"${n.target === "_blank" ? ' target="_blank" rel="noopener"' : ""}><i class="ms" aria-hidden="true">${esc(n.icon || "folder_open")}</i><span>${esc(n.label)}</span></a>`
+            `<a class="nk-nav-item${isCurrent(c, n.url) ? " is-active" : ""}" href="${escAttr(n.url)}"${n.target === "_blank" ? ' target="_blank" rel="noopener"' : ""}>${icon(n.icon || "folder_open")}<span>${esc(n.label)}</span></a>`
         )
         .join("")}
     </nav>
     <div class="nk-actions">
-      ${s.bool("site.search_enabled") ? `<button class="nk-icon-btn" type="button" data-act="search" aria-label="搜索"><i class="ms">search</i></button>` : ""}
-      ${s.get("layout.dark_toggle") !== false ? `<button class="nk-icon-btn" type="button" data-act="theme" aria-label="切换深浅色"><i class="ms" data-icon-theme>dark_mode</i></button>` : ""}
-      ${user ? `<a class="nk-icon-btn" href="${esc(s.get("security.admin_path") || "/admin")}" aria-label="管理后台"><i class="ms">tune</i></a>` : `<a class="nk-icon-btn" href="${esc(s.get("security.admin_path") || "/admin")}/login" aria-label="登录"><i class="ms">person</i></a>`}
-      ${social.length ? `<button class="nk-icon-btn" type="button" data-act="share-more" aria-label="更多"><i class="ms">more_horiz</i></button>` : ""}
-      <button class="nk-icon-btn nk-menu-btn" type="button" data-act="drawer" aria-label="菜单"><i class="ms">menu</i></button>
+      ${s.bool("site.search_enabled") ? `<button class="nk-icon-btn" type="button" data-act="search" aria-label="搜索">${icon("search")}</button>` : ""}
+      ${s.get("layout.dark_toggle") !== false ? `<button class="nk-icon-btn" type="button" data-act="theme" aria-label="切换深浅色" data-icon-theme>${icon("dark_mode")}</button>` : ""}
+      ${user ? `<a class="nk-icon-btn" href="${esc(s.get("security.admin_path") || "/admin")}" aria-label="管理后台">${icon("tune")}</a>` : `<a class="nk-icon-btn" href="${esc(s.get("security.admin_path") || "/admin")}/login" aria-label="登录">${icon("person")}</a>`}
+      ${social.length ? `<button class="nk-icon-btn" type="button" data-act="share-more" aria-label="更多">${icon("more_horiz")}</button>` : ""}
+      <button class="nk-icon-btn nk-menu-btn" type="button" data-act="drawer" aria-label="菜单">${icon("menu")}</button>
     </div>
   </div>
   <div class="nk-drawer" hidden>
@@ -210,10 +233,10 @@ export function header(c, app, { logo, logoDark, social, info }) {
       ${logo ? `<img class="nk-logo lg" src="${escAttr(logo)}" alt="">` : ""}
       <p class="nk-drawer-title">${esc(info.title)}</p>
       <nav>${list
-        .map((n) => `<a class="nk-drawer-item${isCurrent(c, n.url) ? " is-active" : ""}" href="${escAttr(n.url)}"><i class="ms">${esc(n.icon || "folder_open")}</i><span>${esc(n.label)}</span></a>`)
+        .map((n) => `<a class="nk-drawer-item${isCurrent(c, n.url) ? " is-active" : ""}" href="${escAttr(n.url)}">${icon(n.icon || "folder_open")}<span>${esc(n.label)}</span></a>`)
         .join("")}</nav>
       ${social.length ? `<div class="nk-drawer-social">${social
-        .map((x) => `<a href="${escAttr(x.url)}" target="_blank" rel="noopener"><i class="ms">${esc(x.icon || "link")}</i><span>${esc(x.name)}</span></a>`)
+        .map((x) => `<a href="${escAttr(x.url)}" target="_blank" rel="noopener">${icon(x.icon || "link")}<span>${esc(x.name)}</span></a>`)
         .join("")}</div>` : ""}
     </div>
     <div class="nk-scrim" data-act="drawer-close"></div>

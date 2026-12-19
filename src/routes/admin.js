@@ -10,6 +10,7 @@ import { docsPage, docsReference, integrationsPanel, settingsForm } from "../vie
 import { usersAdmin } from "../views/admin-content.js";
 import { importHexo } from "../services/importer.js";
 import { registerContent } from "./admin-content.js";
+import { icon } from "../views/icons.js";
 
 const SECTIONS_WITH_FORM = ["site", "appearance", "layout", "comment", "security", "integrations", "advanced"];
 const TITLES = {
@@ -150,9 +151,9 @@ export function registerAdmin(app) {
         app,
         title: "分类与标签",
         section: "content",
-        body: `<div class="split"><section class="panel"><h2><i class="ms">folder</i>分类</h2>${termTable(app, cats, "category")}</section>
-          <section class="panel"><h2><i class="ms">sell</i>标签</h2>${termTable(app, tags, "tag")}</section></div>
-          <section class="panel"><h2><i class="ms">add</i>新建</h2>
+        body: `<div class="split"><section class="panel"><h2>${icon("folder")}分类</h2>${termTable(app, cats, "category")}</section>
+          <section class="panel"><h2>${icon("sell")}标签</h2>${termTable(app, tags, "tag")}</section></div>
+          <section class="panel"><h2>${icon("add")}新建</h2>
           <form method="post" action="${escAttr(base())}/terms/save" class="form-grid">
             <label>名称<input name="name" required></label>
             <label>类型<select name="kind"><option value="category">分类</option><option value="tag">标签</option></select></label>
@@ -214,7 +215,7 @@ export function registerAdmin(app) {
         app,
         title: "用户与令牌",
         section: "security",
-        body: `<section class="panel"><h2><i class="ms">vpn_key</i>令牌已生成</h2>
+        body: `<section class="panel"><h2>${icon("vpn_key")}令牌已生成</h2>
           <p class="lead">这是唯一一次完整显示，请立即复制保存。</p>
           <pre class="token">${esc(t.plain)}</pre>
           <a class="chip" href="${escAttr(base())}/users">返回</a></section>`,
@@ -330,7 +331,7 @@ function appearanceQuick(app) {
     ["紫藤", "#6750A4"], ["苔绿", "#3F6D4E"], ["海青", "#1F6E8C"], ["琥珀", "#B4690E"],
     ["樱粉", "#C2426B"], ["夜蓝", "#3A5A98"], ["砖红", "#A8442C"], ["石墨", "#4A4A55"],
   ];
-  return `<section class="panel quick"><h2><i class="ms">palette</i>快速取色</h2>
+  return `<section class="panel quick"><h2>${icon("palette")}快速取色</h2>
     <div class="swatches">${palettes
       .map(([n, hex]) => `<button type="button" class="sw" data-seed="${hex}" title="${n}"><i style="background:${hex}"></i><span>${n}</span></button>`)
       .join("")}</div>
@@ -402,7 +403,7 @@ function termTable(app, rows, kind) {
     cols: [
       { label: "名称", key: "name", render: (r) => `<b>${esc(r.name)}</b> <small class="mono">/${esc(r.slug)}/</small>` },
       { label: "文章数", key: "count", cls: "num" },
-      { label: "操作", key: "ops", render: (r) => `<button class="mini danger" data-action="term-del" data-id="${escAttr(r.id)}"><i class="ms">delete</i></button>` },
+      { label: "操作", key: "ops", render: (r) => `<button class="mini danger" data-action="term-del" data-id="${escAttr(r.id)}">${icon("delete")}</button>` },
     ],
     empty: kind === "tag" ? "还没有标签" : "还没有分类",
   });

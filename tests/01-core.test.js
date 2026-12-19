@@ -325,7 +325,7 @@ suite("defaults / 设置项契约", () => {
     for (const f of FIELDS) {
       const ns = f.key.split(".")[0];
       const override = { "theme.custom_css": "advanced", "theme.custom_js": "advanced", "theme.head_extra": "advanced" };
-      const expect = override[f.key] || { site: "site", theme: "appearance", brand: "appearance", layout: "layout", page: "layout", comment: "comment", captcha: "security", spam: "security", security: "security", db: "integrations", storage: "integrations", redis: "integrations", api: "integrations", ext: "integrations", adv: "advanced" }[ns];
+      const expect = override[f.key] || { site: "site", icon: "appearance", theme: "appearance", brand: "appearance", layout: "layout", page: "layout", comment: "comment", captcha: "security", spam: "security", security: "security", db: "integrations", storage: "integrations", redis: "integrations", api: "integrations", ext: "integrations", adv: "advanced" }[ns];
       eq(f.section, expect, `${f.key} 分区应为 ${expect}`);
     }
   });
@@ -350,11 +350,15 @@ suite("defaults / 设置项契约", () => {
       notHas(f.help, "自动生成占位");
     }
   });
-  test("Material 图标是唯一图标来源，且可换镜像", () => {
-    const font = FIELDS.find((f) => f.key === "theme.icon_font");
-    has(font.options.join(","), "material-symbols");
-    const cdn = FIELDS.find((f) => f.key === "theme.icon_cdn");
-    ok(cdn && cdn.default.includes("fonts.googleapis.com"));
+  test("图标体系：内置精灵 + 可调外观，且不存在任何图标字体外链", () => {
+    for (const k of ["icon.sprite", "icon.strength", "icon.scale", "icon.offset", "icon.caps", "icon.fill"]) {
+      ok(FIELDS.some((f) => f.key === k), `缺少设置项 ${k}`);
+    }
+    ok(!FIELDS.some((f) => ["theme.icon_font", "theme.icon_cdn"].includes(f.key)), "不应再有图标字体设置项");
+    const sprite = FIELDS.find((f) => f.key === "icon.sprite");
+    eq(sprite.default, "/_nk/icons.svg");
+    for (const f of FIELDS) notHas(JSON.stringify(f), "Material+Symbols");
+    for (const t of ["text", "url", "number", "select"]) ok(FIELDS.some((f) => f.type === t), `类型 ${t} 缺失`);
   });
   test("随机底图默认使用测试源", () => {
     const bg = FIELDS.find((f) => f.key === "theme.bg_image");

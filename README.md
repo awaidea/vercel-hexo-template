@@ -26,9 +26,14 @@ scripts/dev-server.sh stop
 
 依赖策略：**运行时零构建、零必需外部依赖**。Markdown 渲染用 `marked`，front-matter 用 `js-yaml`；其余全部可选，按需安装：
 
+**数据库优先级：Neon(PostgreSQL) → TiDB(MySQL 协议) → libSQL/Turso → SQLite（仅本机/容器）。**
+
 | 能力 | 需要的包 | 说明 |
 | --- | --- | --- |
-| SQLite | 无（Node ≥ 22 内置 `node:sqlite`） | 单机/容器首选 |
+| PostgreSQL / Neon / Supabase | `pg` | **首选**： pooled 端点 + 自动 TLS |
+| TiDB / MySQL / MariaDB | `mysql2` | **次选**：utf8mb4 + InnoDB，索引键预算受 3072 字节约束 |
+| libSQL / Turso | `@libsql/client` | 也可写 `file:./x.db` |
+| SQLite | 无（Node ≥ 22 内置 `node:sqlite`） | 需要可写本地盘；NFS/只读文件系统不适用 |
 | Turso / libSQL | `@libsql/client` | 云平台友好的托管 SQLite |
 | PostgreSQL / Supabase / Neon | `pg` | |
 | MySQL / MariaDB / TiDB | `mysql2` | |
@@ -92,7 +97,7 @@ NEKOLOG_DB_URL=postgres://user:pass@host/db node server.js
 | 高度自定义 | 全站字体与字号、背景图（默认测试源 `http://t.alcy.cc/fj`，可随机轮换）、背景/面板透明度与模糊、形状尺度、动效曲线、验证 UI 主题与尺寸、自定义 CSS/JS/head 注入、外接服务清单 |
 | 页脚与公告 | 支持 HTML/Markdown，经白名单清洗并套用全局主题变量 |
 | 开放 API | `GET /api/v1/*` 只读；评论/点赞/友链申请可写；Bearer 令牌 + 作用域 + 速率限制；RSS / Atom / sitemap 内置 |
-| 图标策略 | 界面图标一律 Material Symbols（字体名与 CDN 可换镜像）；**站点图标 / Logo / 头像 / 二维码不会自动生成**，未上传时前台只留文字或空白，需要你在「外观 → 品牌图片」里自行上传 |
+| 图标策略 | **不再使用图标字体**：界面图标是内置 SVG 精灵（24 栅格线性风格，`npm run icons` 生成），零外链、离线可用；线宽 / 尺寸 / 基线 / 线帽 / 填充均可在「外观」调。**站点图标 / Logo / 头像 / 二维码不会自动生成**，未上传时前台只留文字或空白，需在「外观 → 品牌图片」自行上传 |
 | 文档 | 后台「文档」分区：人工维护的 7 篇指南 + 由设置定义自动生成的全量设置项参考表；这些内容不会出现在前台任何页面 |
 
 ---
@@ -135,9 +140,10 @@ api/index.js              Vercel 入口
 src/entries/edgeone.js    EdgeOne Makers / SCF 入口（三种运行时形态自适应）
 src/core/
   http.js                 零依赖微框架：路由、上下文、body/multipart 解析、CSP、分发
-  db.js  schema.js        多方言 DAO（? 占位符 → 方言改写、跨方言建表、upsert、Repo）
+  db.js  schema.js        多方言 DAO（? 占位符 → 方言改写、跨方言建表、upsert、Repo、
+                          索引键 3072 字节预算校验：兼容 Neon 与 TiDB）
   settings.js defaults.js 设置读写与环境变量覆盖；FIELDS 是设置项的唯一定义源
-  theme.js                种子色 → M3 token → CSS 变量
+  theme.js                种子色 → M3 token → CSS 变量（形状尺度为 M3 原值一半）
   models.js               文章/页面/分类标签/说说/友链/评论/媒体/统计
   auth.js                 签名 Cookie 会话、CSRF、登录锁定、API 令牌
   app.js                  装配与实例复用（配置变化自动重建）
@@ -145,7 +151,11 @@ src/services/             cache(Redis) / storage(S3|本地) / avatar / captcha /
                           importer(Hexo 迁移 + ZIP) / exporter / hexo-tags(标签插件转换)
 src/routes/               assets / public / api / admin / admin-content / installer
 src/views/                layout / components / site / admin* / docs / installer
+                          icons.js —— 内置 SVG 图标定义与别名归一（替代图标字体方案）
 public/                   site.css · site.js · comments.js · admin.css · admin.js
+                          icons.svg —— 由 `npm run icons` 从 icons.js 生成，勿手改
+scripts/                  export-static.js · migrate.js · build-icons.js · dev-server.sh · smoke.sh
+migrations/               `npm run db:sql` 导出的各方言建表 SQL
 ```
 
 ---
@@ -157,4 +167,5 @@ public/                   site.css · site.js · comments.js · admin.css · adm
 - 尚未提供 Cloudflare Workers(isolates) 运行时移植：核心依赖 `node:crypto` 的同步接口（scrypt / HMAC）、`node:sqlite` 与 `node:fs`，搬到 Workers 需要把签名与口令散列改为 WebCrypto 异步、数据库换 D1、媒体换 R2 绑定。当前 Workers 场景建议用 Cloudflare 上的 Node 容器/兼容运行时，或按 WindRelease 形态把静态产物放边缘、后端放 Vercel / EdgeOne。
 - 前端未做水合框架（无 React/Vue），因此超复杂交互组件需通过「自定义 JS」或外部系统接入。
 - 代码高亮是内置的轻量近似（关键字/字符串/注释），非完整语法树；不做服务端渲染缓存之外的静态化输出。
-- 主题当前内置一套 M3 Expressive，未做第三方主题装载机制。
+- 主题当前内置一套 M3 Expressive（形状尺度取 M3 原值一半），未做第三方主题装载机制。
+- 未提供 Cloudflare Workers（isolates）运行时移植：核心依赖 `node:crypto` 的同步接口、`node:sqlite` 与 `node:fs`。要上 Workers 需把签名/口令散列改为 WebCrypto 异步、数据库换 D1、媒体换 R2 绑定；当前 Workers 场景建议按静态导出形态把内容放边缘、后端放 Vercel / EdgeOne。

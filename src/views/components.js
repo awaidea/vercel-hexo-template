@@ -2,8 +2,10 @@
 // 可复用组件：横幅、卡片、分页、侧栏、说说、友链、评论区、Toast、空状态。
 
 import { absUrl, esc, escAttr, fmtDate, fromNow, safeHtml, trunc } from "../core/util.js";
+import { iconTag } from "./icons.js";
 
-export const icon = (name, cls = "", attrs = "") => `<i class="ms ${esc(cls)}" aria-hidden="true" ${attrs}>${esc(name || "circle")}</i>`;
+/** 内置图标（无字体依赖）；历史同名函数签名保持不变 */
+export const icon = (name, cls = "", attrs = "") => iconTag(name, cls, attrs);
 
 export function avatarTag(app, data, size = 40, cls = "") {
   const a = app.helpers.avatarFor(data);
@@ -374,7 +376,7 @@ export function commentItem(app, node, target, depth = 0) {
 export function crumb(items) {
   return `<nav class="nk-crumb" aria-label="面包屑">${items
     .map((x, i) => (i === items.length - 1 ? `<span>${esc(x.label)}</span>` : `<a href="${escAttr(x.url)}">${esc(x.label)}</a>`))
-    .join('<i class="ms" aria-hidden="true">chevron_right</i>')}</nav>`;
+    .join('${icon("chevron_right")}')}</nav>`;
 }
 export function chipRow(items) {
   return `<div class="nk-chips">${items

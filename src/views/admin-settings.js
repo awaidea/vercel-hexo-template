@@ -5,6 +5,7 @@ import { FIELDS, SECTIONS, fieldsBySection } from "../core/defaults.js";
 import { esc, escAttr } from "../core/util.js";
 import { DOC_PAGES, docById } from "./docs.js";
 import { renderMarkdown, safeHtml } from "../core/util.js";
+import { icon } from "./icons.js";
 
 const TYPE_LABEL = {
   text: "文本", textarea: "多行文本", markdown: "HTML / Markdown", url: "地址", color: "颜色",
@@ -24,7 +25,7 @@ export function settingsForm({ app, section, values }) {
   const base = app.settings.get("security.admin_path") || "/admin";
   const body = [...groups.entries()]
     .map(
-      ([g, list]) => `<section class="panel"><h2><i class="ms">${sectionIcon(section)}</i>${esc(g)}</h2>
+      ([g, list]) => `<section class="panel"><h2>${icon(sectionIcon(section))}${esc(g)}</h2>
       <div class="form-grid">${list.map((f) => field(f, values[f.key])).join("")}</div></section>`
     )
     .join("");
@@ -35,7 +36,7 @@ export function settingsForm({ app, section, values }) {
     ${body}
     <div class="savebar"><span class="hint">改动即时写库；带 🔒 的项不会出现在任何公开接口。</span>
       <button class="danger ghost" type="reset">放弃</button>
-      <button class="primary" type="submit"><i class="ms">save</i>保存设置</button></div>
+      <button class="primary" type="submit">${icon("save")}保存设置</button></div>
   </form>`;
 }
 const sectionIcon = (id) => (SECTIONS.find((x) => x.id === id) || {}).icon || "tune";
@@ -77,7 +78,7 @@ function field(f, value) {
       return wrap(`<input type="password" name="${escAttr(f.key)}" value="" placeholder="${cur ? "已设置，留空保持不变" : "未设置"}" autocomplete="off">`, "secret");
     case "image":
       return wrap(`<div class="imgpick"><input type="text" name="${escAttr(f.key)}" id="${esc(id)}" value="${escAttr(cur || "")}" placeholder="上传后自动填入，或粘贴外部地址">
-        <button type="button" class="mini" data-pick="${escAttr(f.key)}"><i class="ms">add_photo_alternate</i>选择</button>
+        <button type="button" class="mini" data-pick="${escAttr(f.key)}">${icon("add_photo_alternate")}选择</button>
         <img class="prev" src="${escAttr(cur || "")}" alt="" ${cur ? "" : 'hidden'}></div>`);
     case "list":
       return wrap(`<textarea name="${escAttr(f.key)}" rows="4" placeholder="每行一个">${esc(toArr(cur).join("\n"))}</textarea>`);
@@ -100,7 +101,7 @@ const numVal = (v) => (v === "" || v === null || v === undefined ? "" : String(v
 /** 集成页：附环境自检卡片 */
 export function integrationsPanel({ app, values, health }) {
   return `${settingsForm({ app, section: "integrations", values })}
-  <section class="panel"><h2><i class="ms">monitor_heart</i>连接自检</h2>
+  <section class="panel"><h2>${icon("monitor_heart")}连接自检</h2>
     <ul class="kv">
       <li>数据库<span class="${health.db.ok ? "pass" : "fail"}">${health.db.ok ? "✓" : "✕"} ${esc(health.db.detail)}</span></li>
       <li>对象存储<span class="${health.storage.ok ? "pass" : "fail"}">${health.storage.ok ? "✓" : "—"} ${esc(health.storage.detail)}</span></li>
@@ -108,7 +109,7 @@ export function integrationsPanel({ app, values, health }) {
       <li>人机验证<span>${esc(health.captcha.detail)}</span></li>
       <li>反垃圾<span>${esc(health.spam.detail)}</span></li>
     </ul>
-    <form method="post" action="" class="inline-form"><input type="hidden" name="_act" value="health"><button class="mini"><i class="ms">refresh</i>重新自检</button></form>
+    <form method="post" action="" class="inline-form"><input type="hidden" name="_act" value="health"><button class="mini">${icon("refresh")}重新自检</button></form>
   </section>`;
 }
 
@@ -117,12 +118,12 @@ export function docsPage({ app, docId, focus = "" }) {
   const doc = docById(docId);
   const base = app.settings.get("security.admin_path") || "/admin";
   const nav = DOC_PAGES.map(
-    (d) => `<a class="${d.id === doc.id ? "on" : ""}" href="${escAttr(base)}/docs/${d.id}"><i class="ms">${esc(d.icon)}</i>${esc(d.title)}</a>`
+    (d) => `<a class="${d.id === doc.id ? "on" : ""}" href="${escAttr(base)}/docs/${d.id}">${icon(d.icon)}${esc(d.title)}</a>`
   ).join("");
   const manual = safeHtml(renderMarkdown(doc.md, { tocLevel: [2, 3] }).html);
   const sections = SECTIONS.filter((x) => ["dashboard", "content", "docs"].includes(x.id) === false)
     .map(
-      (sec) => `<details ${focus === sec.id ? "open" : ""}><summary><i class="ms">list_alt</i>${esc(sec.label)}<span>${fieldsBySection(sec.id).length} 项</span></summary>
+      (sec) => `<details ${focus === sec.id ? "open" : ""}><summary>${icon("list_alt")}${esc(sec.label)}<span>${fieldsBySection(sec.id).length} 项</span></summary>
       <table class="tbl"><thead><tr><th>键名</th><th>名称</th><th>类型</th><th>默认值</th><th>公开</th><th>说明</th></tr></thead><tbody>${fieldsBySection(
         sec.id
       )
@@ -136,18 +137,18 @@ export function docsPage({ app, docId, focus = "" }) {
     .join("");
 
   return `<div class="docs-grid">
-    <nav class="docs-nav">${nav}<a class="${focus === "ref" ? "on" : ""}" href="${escAttr(base)}/docs/reference"><i class="ms">description</i>设置项参考</a></nav>
+    <nav class="docs-nav">${nav}<a class="${focus === "ref" ? "on" : ""}" href="${escAttr(base)}/docs/reference">${icon("description")}设置项参考</a></nav>
     <article class="docs-body">${manual}</article>
   </div>`;
 }
 export function docsReference({ app, values, focus = "" }) {
   const base = app.settings.get("security.admin_path") || "/admin";
   const nav = DOC_PAGES.map(
-    (d) => `<a href="${escAttr(base)}/docs/${d.id}"><i class="ms">${esc(d.icon)}</i>${esc(d.title)}</a>`
+    (d) => `<a href="${escAttr(base)}/docs/${d.id}">${icon(d.icon)}${esc(d.title)}</a>`
   ).join("");
   const jump = SECTIONS.filter((x) => !["dashboard", "content", "docs"].includes(x.id)).map((x) => `<a class="chip" href="#s-${escAttr(x.id)}">${esc(x.label)}</a>`).join("");
   const blocks = SECTIONS.filter((x) => !["dashboard", "content", "docs"].includes(x.id))
-    .map((sec) => `<section class="panel" id="s-${escAttr(sec.id)}"><h2><i class="ms">${esc(sec.icon)}</i>${esc(sec.label)} <small>${esc(sec.desc)}</small></h2>
+    .map((sec) => `<section class="panel" id="s-${escAttr(sec.id)}"><h2>${icon(sec.icon)}${esc(sec.label)} <small>${esc(sec.desc)}</small></h2>
     <table class="tbl"><thead><tr><th>键名 / 名称</th><th>类型</th><th>当前值</th><th>默认值</th><th>可见性</th><th>说明</th></tr></thead><tbody>${fieldsBySection(
       sec.id
     )
@@ -163,7 +164,7 @@ export function docsReference({ app, values, focus = "" }) {
       .join("")}</tbody></table></section>`)
     .join("");
   return `<div class="docs-grid">
-    <nav class="docs-nav">${nav}<a class="on" href="${escAttr(base)}/docs/reference"><i class="ms">description</i>设置项参考</a></nav>
+    <nav class="docs-nav">${nav}<a class="on" href="${escAttr(base)}/docs/reference">${icon("description")}设置项参考</a></nav>
     <article class="docs-body"><h1>设置项参考（共 ${FIELDS.length} 项）</h1>
       <p class="lead">这份列表由程序从设置定义直接生成，永远与实际表单一致。带 🔒 的密钥类字段在任何公开接口与页面源码中都不会出现。</p>
       <div class="jump">${jump}</div>${blocks}</article>

@@ -56,7 +56,7 @@ export function registerAssets(app) {
     const immutable = c.query.v ? "public, max-age=31536000, immutable" : "public, max-age=300";
     c.handled = true;
     c.res.writeHead(200, {
-      "content-type": MIME[ext] || "application/octet-stream",
+      "content-type": ext === ".svg" ? "image/svg+xml; charset=utf-8" : MIME[ext] || "application/octet-stream",
       "content-length": buf.length,
       "cache-control": immutable,
       "x-content-type-options": "nosniff",

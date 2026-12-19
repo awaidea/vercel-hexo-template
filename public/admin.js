@@ -1,6 +1,11 @@
 /* NekoLog 后台交互：动作请求、编辑器、媒体选择、设置微调。零依赖。 */
 (function () {
   const CFG = window.NK_ADMIN || { base: "/admin", csrf: "" };
+/* 内置图标（与后端 src/views/icons.js 同一套 sprite；无字体依赖） */
+  const SPRITE = String((window.NEKOLOG && window.NEKOLOG.sprite) || window.__NK_SPRITE__ || "/_nk/icons.svg").split("#")[0];
+  const GLYPH = "dot";
+  function nkIcon(name, cls) { return '<svg class="nk-ic ms' + (cls ? " " + cls : "") + '" aria-hidden="true" focusable="false"><use href="' + SPRITE + '#nk-i-' + (name || GLYPH) + '"></use></svg>'; }
+
   const $ = (s, r) => (r || document).querySelector(s);
   const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
 
@@ -17,7 +22,7 @@
       document.body.append(box);
     }
     box.classList.toggle("err", !!isErr);
-    box.innerHTML = `<i class="ms">${isErr ? "error" : "task_alt"}</i><span></span>`;
+    box.innerHTML = `${nkIcon(isErr ? "error" : "task_alt")}<span></span>`;
     box.querySelector("span").textContent = msg;
     clearTimeout(box._t);
     box._t = setTimeout(() => box.remove(), 3500);
@@ -202,7 +207,7 @@
       const draw = (list) => {
         body.innerHTML = list.length
           ? `<div class="media-grid">${list
-              .map((m) => `<figure data-url="${m.public_url}">${String(m.mime || "").startsWith("image/") ? `<img src="${m.public_url}" loading="lazy">` : '<div class="doc"><i class="ms">description</i></div>'}<figcaption><code>${(m.name || "").slice(0, 26)}</code></figcaption></figure>`)
+              .map((m) => `<figure data-url="${m.public_url}">${String(m.mime || "").startsWith("image/") ? `<img src="${m.public_url}" loading="lazy">` : '<div class="doc">${nkIcon("description")}</div>'}<figcaption><code>${(m.name || "").slice(0, 26)}</code></figcaption></figure>`)
               .join("")}</div>`
           : '<p class="empty">媒体库为空，先去「媒体库」上传</p>';
         $$("figure", body).forEach((f) => f.addEventListener("click", () => {
@@ -279,7 +284,7 @@
     })
   );
   $$("input[type=color][data-color]").forEach((inp) =>
-    inp.addEventListener("change", () => post(`${CFG.base}/links/color`, { id: inp.dataset.color, color: inp.value }).then(() => flash("已更新"))
+    inp.addEventListener("change", () => post(`${CFG.base}/links/color`, { id: inp.dataset.color, color: inp.value }).then(() => flash("已更新")))
   );
   $$("input[data-sort]").forEach((inp) => {
     inp.style.width = "70px";

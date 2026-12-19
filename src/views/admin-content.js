@@ -2,6 +2,7 @@
 // 内容编辑界面：文章/页面编辑器、说说、友链、媒体库、评论审核、用户与令牌。
 
 import { esc, escAttr, fmtDate } from "../core/util.js";
+import { icon } from "./icons.js";
 
 /* ---------------- 文章 / 页面编辑器 ---------------- */
 export function editor({ app, post = {}, kind = "post", mediaPicker = [] }) {
@@ -51,7 +52,7 @@ export function editor({ app, post = {}, kind = "post", mediaPicker = [] }) {
       <div class="ed-preview" data-preview hidden></div>
     </div>
     <aside class="ed-side">
-      <section><h3><i class="ms">tune</i>发布</h3>
+      <section><h3>${icon("tune")}发布</h3>
         <label>摘要 <textarea name="summary" rows="3" placeholder="留空则取正文开头">${esc(p.summary || "")}</textarea></label>
         <label>分类 <input name="categories" value="${escAttr(cats)}" placeholder="逗号分隔"></label>
         <label>标签 <input name="tags" value="${escAttr(tags)}" placeholder="逗号分隔"></label>
@@ -59,13 +60,13 @@ export function editor({ app, post = {}, kind = "post", mediaPicker = [] }) {
         <label>强调色 <input name="color" type="color" value="${v("color", "#6750a4")}"></label>
         <label>访问密码 <input name="password" value="${v("password")}" placeholder="留空不设密码"></label>
       </section>
-      <section><h3><i class="ms">toggle_on</i>行为</h3>
+      <section><h3>${icon("toggle_on")}行为</h3>
         ${switchOf("allow_comment", "允许评论", p.allow_comment)}
         ${switchOf("sticky", "首页置顶", meta.sticky || p.sticky)}
         ${switchOf("featured", "精选", p.featured)}
         ${switchOf("allow_ping", "接受 Pingback", p.allow_ping)}
       </section>
-      <section><h3><i class="ms">code</i>高级</h3>
+      <section><h3>${icon("code")}高级</h3>
         <label>布局 <select name="layout"><option value="">默认</option>${["doc", "plain", "wide", "note", "photos"].map((x) => `<option ${p.layout === x ? "selected" : ""}>${x}</option>`).join("")}</select></label>
         <label>格式 <select name="fmt"><option value="markdown" ${p.fmt !== "html" ? "selected" : ""}>Markdown</option><option value="html" ${p.fmt === "html" ? "selected" : ""}>HTML</option></select></label>
         <label>扩展 meta (JSON) <textarea name="meta" rows="4" placeholder='{"toc":true,"cover":"..."}'>${esc(JSON.stringify(meta, null, meta.__hexo_raw ? 0 : 1))}</textarea></label>
@@ -79,7 +80,6 @@ export function editor({ app, post = {}, kind = "post", mediaPicker = [] }) {
     ${mediaPicker.length ? `<datalist id="media-list">${mediaPicker.map((m) => `<option value="${escAttr(m.public_url)}">${esc(m.name)}</option>`).join("")}</datalist>` : ""}
   </form>`;
 }
-const icon = (n) => `<i class="ms">${esc(n)}</i>`;
 const switchOf = (name, label, on) =>
   `<label class="sw"><input type="checkbox" name="${name}" value="1" ${Number(on) || on === true ? "checked" : ""}><span>${esc(label)}</span></label>`;
 
@@ -89,7 +89,7 @@ export function noteEditor({ app, note = null, notes = [] }) {
   return `<div class="split">
     <form class="panel" method="post" action="${escAttr(base)}/notes/save" data-note-form>
       <input type="hidden" name="id" value="${escAttr(note?.id || "")}">
-      <h2><i class="ms">chat_bubble</i>${note ? "编辑说说" : "发一条说说"}</h2>
+      <h2>${icon("chat_bubble")}${note ? "编辑说说" : "发一条说说"}</h2>
       <label>内容 <textarea name="content" rows="5" placeholder="Markdown 可用" required>${esc(note?.content || "")}</textarea></label>
       <label>图片（每行一个地址） <textarea name="images" rows="3">${esc((note?.images || []).join("\n"))}</textarea></label>
       <div class="row3">
@@ -105,7 +105,7 @@ export function noteEditor({ app, note = null, notes = [] }) {
       <div class="row"><button class="primary" type="submit">${icon("save")}保存</button>${note ? `<a class="ghost" href="${escAttr(base)}/notes">取消</a>` : ""}</div>
     </form>
     <section class="panel">
-      <h2><i class="ms">stream</i>时间轴 <span class="count">${notes.length}</span></h2>
+      <h2>${icon("stream")}时间轴 <span class="count">${notes.length}</span></h2>
       <ul class="note-list">${notes
         .map(
           (n) => `<li class="${Number(n.privacy) ? "private" : ""}">
@@ -124,7 +124,7 @@ export function linksAdmin({ app, links, requests }) {
   return `<div class="split">
     <form class="panel" method="post" action="${escAttr(base)}/links/save">
       <input type="hidden" name="id" value="${escAttr("")}">
-      <h2><i class="ms">handshake</i>新增友链</h2>
+      <h2>${icon("handshake")}新增友链</h2>
       <label>名称 <input name="name" required maxlength="40"></label>
       <label>地址 <input name="url" type="url" placeholder="https://" required></label>
       <label>Logo <input name="avatar" type="url" placeholder="https://"></label>
@@ -137,7 +137,7 @@ export function linksAdmin({ app, links, requests }) {
       <button class="primary" type="submit">${icon("save")}保存</button>
     </form>
     <section class="panel">
-      <h2><i class="ms">inbox</i>待审申请 <span class="count">${requests.length}</span></h2>
+      <h2>${icon("inbox")}待审申请 <span class="count">${requests.length}</span></h2>
       ${requests.length ? `<table class="tbl"><tbody>${requests
           .map(
             (r) => `<tr><td><b>${esc(r.name)}</b><br><a class="mono" href="${escAttr(r.url)}" target="_blank" rel="noopener">${esc(r.url)}</a></td>
@@ -151,7 +151,7 @@ export function linksAdmin({ app, links, requests }) {
     </section>
   </div>
   <section class="panel">
-    <h2><i class="ms">list</i>全部友链</h2>
+    <h2>${icon("list")}全部友链</h2>
     <table class="tbl"><thead><tr><th>站点</th><th>分组</th><th>状态与主色</th><th>排序</th><th>操作</th></tr></thead><tbody>${links
       .map(
         (l) => `<tr><td>${l.avatar ? `<img class="fav" src="${escAttr(l.avatar)}" alt="">` : ""}<b>${esc(l.name)}</b><br><small class="mono">${esc(l.url)}</small></td>
@@ -188,7 +188,7 @@ export function commentsAdmin({ app, items, counts, filter }) {
         <span class="who">${esc(x.target_type)}</span>
         <time>${fmtDate(x.created_at, "YYYY-MM-DD HH:mm")}</time></div>
         <div class="cmt-body">${esc(String(x.content || "").slice(0, 600))}</div>
-        ${x.reason ? `<p class="cmt-reason"><i class="ms">shield</i>${esc(x.reason)}</p>` : ""}
+        ${x.reason ? `<p class="cmt-reason">${icon("shield")}${esc(x.reason)}</p>` : ""}
         <div class="cmt-meta"><span class="mono">${esc(x.ip || "")}</span><span class="mono">${esc(String(x.ua || "").slice(0, 60))}</span>
         <a class="mono" href="${escAttr(x.target_link || "#")}" target="_blank" rel="noopener">${esc(x.target_title || x.target_id)}</a></div>
         <div class="acts">
@@ -213,13 +213,13 @@ export function mediaAdmin({ app, items, storage }) {
   return `<div class="media-top">
     <form method="post" action="${escAttr(base)}/media/upload" enctype="multipart/form-data" class="drop" data-drop>
       <input type="file" name="file" multiple accept="image/*,.pdf,.zip,.mp4,.webm" hidden>
-      <div class="drop-inner"><i class="ms">cloud_upload</i><b>点击或拖拽上传</b><span>驱动：${esc(storage.driver)}${storage.error ? " · " + esc(storage.error) : ""} · 单文件上限见「集成」</span></div>
+      <div class="drop-inner">${icon("cloud_upload")}<b>点击或拖拽上传</b><span>驱动：${esc(storage.driver)}${storage.error ? " · " + esc(storage.error) : ""} · 单文件上限见「集成」</span></div>
     </form>
   </div>
   ${items.length ? `<div class="media-grid">${items
     .map(
       (m) => `<figure data-id="${escAttr(m.id)}" data-url="${escAttr(m.public_url)}">
-        ${String(m.mime || "").startsWith("image/") ? `<img src="${escAttr(m.public_url)}" alt="" loading="lazy">` : `<div class="doc"><i class="ms">description</i><span>${esc(m.ext)}</span></div>`}
+        ${String(m.mime || "").startsWith("image/") ? `<img src="${escAttr(m.public_url)}" alt="" loading="lazy">` : `<div class="doc">${icon("description")}<span>${esc(m.ext)}</span></div>`}
         <figcaption><code>${esc(truncName(m.name))}</code><span>${kb(m.size)} · ${fmtDate(m.created_at, "MM-DD")}</span></figcaption>
         <div class="acts"><button class="mini" data-act="copy-url" data-url="${escAttr(m.public_url)}">${icon("content_copy")}</button>
         <button class="mini danger" data-action="media-del" data-id="${escAttr(m.id)}" data-confirm="删除该文件？">${icon("delete")}</button></div>
@@ -234,7 +234,7 @@ const truncName = (n) => (String(n || "").length > 22 ? String(n).slice(0, 10) +
 export function usersAdmin({ app, users, tokens }) {
   const base = app.settings.get("security.admin_path") || "/admin";
   return `<div class="split">
-    <section class="panel"><h2><i class="ms">group</i>用户</h2>
+    <section class="panel"><h2>${icon("group")}用户</h2>
       <table class="tbl"><tbody>${users
         .map(
           (u) => `<tr><td><b>${esc(u.display_name || u.username)}</b><br><small class="mono">${esc(u.username)} · ${esc(u.email || "")}</small></td>
@@ -251,7 +251,7 @@ export function usersAdmin({ app, users, tokens }) {
         <div><button class="primary">创建</button></div>
       </form>
     </section>
-    <section class="panel"><h2><i class="ms">key</i>API 令牌</h2>
+    <section class="panel"><h2>${icon("key")}API 令牌</h2>
       <table class="tbl"><tbody>${tokens
         .map(
           (t) => `<tr><td><b>${esc(t.name)}</b><br><small class="mono">${esc(t.prefix)}…</small></td><td class="mono">${esc(t.scopes || "read")}</td>
@@ -273,7 +273,7 @@ export function usersAdmin({ app, users, tokens }) {
 export function toolsAdmin({ app, summary }) {
   const base = app.settings.get("security.admin_path") || "/admin";
   return `<div class="split">
-    <section class="panel"><h2><i class="ms">import_export</i>从 Hexo 迁移</h2>
+    <section class="panel"><h2>${icon("import_export")}从 Hexo 迁移</h2>
       <p class="lead">兼容 Hexo / Butterfly / Qexo 的 <code>_posts</code> Markdown：front-matter 的 title / date / updated / tags / categories / cover / password / comment / sticky / topo 等别名会保留到 <code>meta.hexo</code>，链接形态可在「布局」中对齐原 permalink。</p>
       <form method="post" action="${escAttr(base)}/tools/hexo" enctype="multipart/form-data" class="form-grid">
         <label class="span3">上传 .md 文件（可多选）或包含 _posts 的 .zip<input type="file" name="files" multiple accept=".md,.markdown,.txt,.zip"></label>
@@ -282,26 +282,26 @@ export function toolsAdmin({ app, summary }) {
         <label class="sw"><input type="checkbox" name="keep_asset" value="1" checked><span>重写站内绝对路径</span></label>
         <div class="span3"><button class="primary">${icon("publish")}开始导入</button></div>
       </form>
-      ${summary ? `<div class="flash ok"><i class="ms">done_all</i>${esc(summary.message || "")}${summary.failed ? ` · 失败 ${summary.failed}` : ""}</div>` : ""}
+      ${summary ? `<div class="flash ok">${icon("done_all")}${esc(summary.message || "")}${summary.failed ? ` · 失败 ${summary.failed}` : ""}</div>` : ""}
       ${summary?.log?.length ? `<details><summary>导入明细（${summary.log.length}）</summary><ul class="mono small">${summary.log
           .slice(0, 200)
           .map((l) => `<li>${esc(l)}</li>`)
           .join("")}</ul></details>` : ""}
     </section>
-    <section class="panel"><h2><i class="ms">download</i>导出与备份</h2>
+    <section class="panel"><h2>${icon("download")}导出与备份</h2>
       <ul class="kv">
         <li>全量 JSON<span><a class="chip" href="${escAttr(base)}/tools/export.json">下载</a></span></li>
         <li>Markdown（Hexo 兼容）<span><a class="chip" href="${escAttr(base)}/tools/export.md.zip">下载 .zip</a></span></li>
       </ul>
       <p class="hint">导出的 Markdown 会还原 front-matter（含迁移保留的 meta.hexo），可直接放回另一个 Hexo 站点。</p>
-      <h2><i class="ms">public</i>静态导出（WindRelease 式：边缘静态 + 远端后端）</h2>
+      <h2>${icon("public")}静态导出（WindRelease 式：边缘静态 + 远端后端）</h2>
       <p class="hint">整站渲染为纯静态文件后可直接丢给 EdgeOne Pages / Vercel 静态托管或任意对象存储 + CDN；评论、搜索、点赞、友链申请仍由后端承担。分域时请先在「站点 → 后端 API 地址」填写后端地址，并在「集成 → API 允许的跨域来源」加前端域名。</p>
       <div class="inline-form">
-        <form method="post" action="${escAttr(base)}/tools/export.static" class="inline"><input name="dir" placeholder="导出目录（默认 dist）" style="width:230px"><button class="mini"><i class="ms">folder_open</i>导出到目录</button></form>
-        <a class="chip" href="${escAttr(base)}/tools/export.static.zip"><i class="ms">download</i>下载静态包 .zip</a>
+        <form method="post" action="${escAttr(base)}/tools/export.static" class="inline"><input name="dir" placeholder="导出目录（默认 dist）" style="width:230px"><button class="mini">${icon("folder_open")}导出到目录</button></form>
+        <a class="chip" href="${escAttr(base)}/tools/export.static.zip">${icon("download")}下载静态包 .zip</a>
         <span class="hint">当前 API 地址：${esc(app.settings.get("site.api_base") || "（同源）")} · CNAME：${esc(app.settings.get("site.cname") || "（未设置）")}</span>
       </div>
-      <h2><i class="ms">build</i>维护</h2>
+      <h2>${icon("build")}维护</h2>
       <ul class="kv">
         <li>清理缓存<span><form method="post" action="${escAttr(base)}/tools/flush" class="inline"><button class="mini">执行</button></form></span></li>
         <li>重建索引<span><form method="post" action="${escAttr(base)}/tools/reindex" class="inline"><button class="mini">执行</button></form></span></li>

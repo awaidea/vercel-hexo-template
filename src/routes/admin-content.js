@@ -5,6 +5,7 @@ import { boolInt, coerceList, countWords, listPosts, removePost, saveLink, saveN
 import { esc, escAttr, fmtDate, iso, renderMarkdown, safeHtml, uid } from "../core/util.js";
 import { adminShell, table } from "../views/admin.js";
 import { commentsAdmin, editor, linksAdmin, mediaAdmin, noteEditor } from "../views/admin-content.js";
+import { icon } from "../views/icons.js";
 
 export function registerContent(app, base) {
   const R = () => app.settings.get("security.admin_path") || "/admin";
@@ -31,7 +32,7 @@ export function registerContent(app, base) {
     const kind = ["post", "page"].includes(c.query.type) ? c.query.type : "post";
     const status = c.query.status || "any";
     const rows = await listPosts(app.store, { kind, status: status === "any" ? "any" : status, limit: 200, order: "`date` DESC" });
-    const body = `<div class="toolbar"><a class="primary btn" href="${escAttr(R())}/content/new?type=${kind}"><i class="ms">add</i>新建${kind === "page" ? "页面" : "文章"}</a>
+    const body = `<div class="toolbar"><a class="primary btn" href="${escAttr(R())}/content/new?type=${kind}">${icon("add")}新建${kind === "page" ? "页面" : "文章"}</a>
       <div class="tabbar inline"><a class="${!c.query.status || c.query.status === "any" ? "on" : ""}" href="?type=${kind}">全部</a><a class="${c.query.status === "publish" ? "on" : ""}" href="?type=${kind}&status=publish">已发布</a><a class="${c.query.status === "draft" ? "on" : ""}" href="?type=${kind}&status=draft">草稿</a><a class="${c.query.status === "hidden" ? "on" : ""}" href="?type=${kind}&status=hidden">隐藏</a></div>
       <input class="search" placeholder="筛选标题" data-filter-row></div>
       ${table({

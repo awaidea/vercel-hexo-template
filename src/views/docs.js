@@ -57,16 +57,30 @@ npm i && npm run dev      # http://localhost:3000
     id: "data",
     title: "数据库与存储",
     icon: "storage",
-    md: `## 支持的方言
+    md: `## 支持的方言（推荐顺序：Neon/PostgreSQL → TiDB/MySQL → libSQL → SQLite）
 
 | 方言 | 驱动 | 连接串示例 | 说明 |
 |---|---|---|---|
 | sqlite | 内置 \`node:sqlite\` | 文件路径，如 \`./data/nekolog.db\` | 单机/容器首选，Serverless 不适用 |
 | libsql | \`@libsql/client\` | \`libsql://x.turso.io\` | Turso / libSQL 云服务，需 \`AUTH_TOKEN\` |
-| pg | \`pg\` | \`postgres://u:p@h:5432/db\` | PostgreSQL、Supabase、Neon |
-| mysql | \`mysql2\` | \`mysql://u:p@h:3306/db\` | MySQL 8、MariaDB、TiDB（走 MySQL 协议） |
+| pg | \`pg\` | \`postgresql://u:p@ep-x.neon.tech/db?sslmode=require\` | **首选**：Neon、Supabase、自建 PostgreSQL |
+| mysql | \`mysql2\` | \`mysql://u:p@host:4000/db\` | **次选**：TiDB、MySQL 8、MariaDB（同协议） |
 
-跨方言的处理策略：统一使用 \`?\` 占位符（pg 侧自动改写为 \`$n\`）；标识符统一反引号；布尔存 0/1；时间存 UTC ISO-8601 字符串，因此 \`ORDER BY date\` 在所有方言都成立；不使用 \`RETURNING\` 与自增主键，ID 由应用生成。
+跨方言的处理策略：统一使用 \`?\` 占位符（pg 侧自动改写为 \`$n\`）；标识符统一反引号（pg 转双引号）；布尔存 0/1（MySQL 侧 TINYINT 读回强制转数字，模板不会出现 \`true/false\`）；时间存 UTC ISO-8601 字符串，因此 \`ORDER BY date\` 在所有方言都成立；不使用 \`RETURNING\`、自增主键与方言专有函数，ID 由应用生成。
+
+### Neon（PostgreSQL，首选）
+
+- 连接串用带 \`-pooler\` 的 pooled 端点配合 serverless 函数（事务池端口 6543），需要会话级特性再用 5432。
+- host 命中 \`.neon.tech\` / \`.supabase.co\`，或 URL 里带 \`sslmode=require\`，会自动启用 TLS（默认 \`rejectUnauthorized:false\`，可用环境变量 \`NEKOLOG_DB_SSL\` 与连接配置收紧）。
+- schema 可导出为可读 SQL：\`npm run db:sql\` 生成 \`migrations/<版本>_pg.sql\`，便于审阅或让 DBA 手工执行；\`npm run db:migrate\` 则直接连库执行。
+- 无需任何扩展；建表全部 \`CREATE TABLE IF NOT EXISTS\`。
+
+### TiDB / MySQL / MariaDB
+
+- 建表统一 \`ENGINE=InnoDB DEFAULT CHARSET=utf8mb4\`。
+- **索引键上限 3072 字节**：utf8mb4 下一个 VARCHAR(512) 已占 2048 字节，多列唯一索引会直接超限。因此凡是参与索引的短串列（slug / kind / status / username / email / token_hash / group_name 等）都归入 \`key\` 类型 → VARCHAR(150)；长文本（正文、渲染 HTML、URL、设置值）归入 \`long\` → LONGTEXT，且绝不出现在索引里。\`npm test\` 里有专门的预算校验（\`indexBudgetIssues\`）。
+- upsert 走 \`ON DUPLICATE KEY UPDATE ... VALUES(col)\`，不依赖 PostgreSQL 的 \`ON CONFLICT\`。
+- 端口惯例：TiDB 走 4000、MySQL 3306；连接串 \`mysql://user:pw@host:4000/db\` 即可，\`mariadb://\`、\`tidb://\` 同样识别为 MySQL 协议。
 
 ## 对象存储
 
@@ -252,9 +266,28 @@ curl -H "Authorization: Bearer nlk_xxx" https://your.site/api/v1/posts?limit=5
 | \`<head>\` | \`theme.head_extra\` | 统计、preconnect、站点验证 |
 | body 结束前 | \`ext.analytics\` | 与 head 注入分开，便于控制阻塞 |
 
-## 图标策略
+## 图标与品牌资源
 
-界面图标一律使用 Material Symbols（\`theme.icon_font\` 选圆体/线性/直角，\`theme.icon_cdn\` 可换镜像）。**站点 Logo、favicon、头像、打赏二维码这类品牌图不会自动生成，也不放占位图**：未设置时，前台只呈现文字或留空，需要你在「外观 → 品牌图片」上传。
+界面图标改为**内置 SVG 精灵**：\`src/views/icons.js\` 定义字形（24 栅格、圆角线帽的线性风格），\`npm run icons\` 生成 \`public/icons.svg\`，模板通过 \`<svg class="nk-ic"><use href="/_nk/icons.svg#nk-i-名字"/></svg>\` 引用。好处是零外链、离线可用、不受 Google Fonts 连通性影响，也不再需要 \`fonts.googleapis.com\` 的 Material Symbols 字体。
+
+可调项（「外观」分区）：
+
+| 设置项 | 作用 |
+| --- | --- |
+| \`icon.sprite\` | 精灵地址，默认 \`/_nk/icons.svg\`（带内容指纹，可换自建 CDN） |
+| \`icon.strength\` | 线宽 stroke-width，默认 1.8；深色背景可提到 1.9-2.2 |
+| \`icon.scale\` | 尺寸百分比，边长 = 文本字号 × 系数，因此跟随 M3 字阶缩放 |
+| \`icon.offset\` | 基线微调（相对行高的百分比），中文正文建议 -10%~-14% |
+| \`icon.caps\` | 线帽 round / square / butt |
+| \`icon.fill\` | none 纯线性；soft 时对心形、书签类做低透明度填充 |
+
+新增图标：在 \`src/views/icons.js\` 的 \`ICONS\` 里加一条 path（\`ALIAS\` 可做同义归一），然后跑 \`npm run icons\`。测试会校验**源码引用的每个图标名都有字形**，写错会直接测出来，不会静默变空白。
+
+品牌资源（站点图标、Logo、头像、打赏二维码）依旧**不自动生成、不放占位图**，需在「外观 → 品牌图片」自行上传。
+
+## 形状尺度
+
+圆角取 Material 3 原始尺度的一半（xs 7 / sm 10 / md 15 / lg 21 / xl 28 / xxl 36 px），按钮与芯片仍为胶囊形；\`icon.scale\` 与 \`theme.radius_scale\` 可在此基础上再缩放，\`theme.radius\` 决定形状族。低分辨率（≤900px）下导航与抽屉改为**文字靠左、图标靠右**，节省横向空间也更贴合单手阅读顺序。
 
 ## 结构
 

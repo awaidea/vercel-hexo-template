@@ -26,6 +26,7 @@ import { registerAdmin } from "../routes/admin.js";
 import { registerInstaller } from "../routes/installer.js";
 import { registerAssets } from "../routes/assets.js";
 import { renderSite } from "../views/site.js";
+import { setSpriteUrl } from "../views/icons.js";
 import { renderAdmin } from "../views/admin.js";
 import { errorHtml } from "./http.js";
 import { esc, iso, renderMarkdown, safeHtml } from "./util.js";
@@ -177,6 +178,8 @@ export async function createApp(opts = {}) {
   };
 
   registerAssets(app);
+  // 图标精灵 URL 需在注册静态资源之后设置（视图与模板都通过它生成 <use href>）
+  setSpriteUrl(app.assets.syncUrl("icons.svg"));
   registerInstaller(app);
   registerApi(app);
   registerAdmin(app);
