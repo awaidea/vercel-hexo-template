@@ -1,17 +1,20 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
-  "buildCommand": "npm install --omit=dev",
+  "buildCommand": "npm run build:serverless",
+  "outputDirectory": "dist",
+  "installCommand": "npm install --omit=dev",
   "functions": {
     "api/index.js": {
       "runtime": "nodejs22.x",
       "memory": 1024,
-      "maxDuration": 30
+      "maxDuration": 30,
+      "includeFiles": "src/**;cloud-functions/**"
     }
   },
   "rewrites": [
     {
-      "source": "/(.*)",
+      "source": "/((?!_nk/).*)",
       "destination": "/api"
     }
   ],
@@ -21,7 +24,11 @@
       "headers": [
         {
           "key": "cache-control",
-          "value": "public, max-age=300, s-maxage=600"
+          "value": "public, max-age=31536000, immutable"
+        },
+        {
+          "key": "x-content-type-options",
+          "value": "nosniff"
         }
       ]
     }

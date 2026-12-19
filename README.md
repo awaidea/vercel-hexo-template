@@ -44,40 +44,33 @@ scripts/dev-server.sh stop
 
 ---
 
-## 部署
+## 部署（Vercel / EdgeOne Makers，前后端一起上线）
 
-### Vercel
-
-- 入口 `api/index.js` → `src/entries/vercel.js`；`vercel.json` 已配好 `rewrites` 全量接管与 Node 22 运行时。
-- 环境变量：`NEKOLOG_DB_URL`、`NEKOLOG_DB_DIALECT`、`NEKOLOG_SECRET`；对象存储用 `NEKOLOG_S3_BUCKET` / `NEKOLOG_S3_KEY` / `NEKOLOG_S3_SECRET`。
-- Vercel 的函数文件系统只读且实例间不共享，因此 `storage.driver` 必须设为 `s3`，数据库不要用 SQLite。
-- 注意：Vercel 请求体上限 4.5MB，上传超限请调低后台里的 `storage.max_mb` 或改走直传。
-
-### 静态托管 + 远端后端（参考 WindRelease 的 `assets` + `run_worker_first` 形态）
-
-内容读多写少时，把渲染压力交给 CDN：整站导出为纯静态文件，只有接口打到函数实例。
+统一形态：**静态资源由边缘直出，动态请求进函数**。零构建——`npm run build:serverless` 只是把 `public/` 静态资源、`src/` 源码与两个平台入口组装成 `dist/`。
 
 ```bash
-npm run export                    # 导出到 dist/
-npm run db:sql                    # 导出 migrations/<version>_<dialect>.sql
-npm run db:migrate                # 对配置的数据库执行迁移
+# Vercel（推荐配 Neon：Vercel 注入的 POSTGRES_URL 会被自动识别）
+npx vercel link && npx vercel --prod
+
+# EdgeOne Makers（已登录）
+npx --yes edgeone@latest makers deploy
+
+# EdgeOne Makers 匿名预览（无需账号，60 分钟内 makers claim 认领）
+npm run deploy:edgeone:anon
 ```
 
-后台「工具 → 静态导出」也可一键导出或下载 zip。要点：设置 `site.api_base`（后端根地址）与 `api.allow_origin`（前端的跨域来源），导出产物会把评论、搜索、点赞、友链申请全部指向后端；`site.cname` 会写成根目录 CNAME 文件，便于边缘托管绑域。导出器不重复实现渲染，它把路径列表喂给应用自身的路由，因此产物与在线页面一致。
+连接串按顺序取第一个非空：`NEKOLOG_DB_URL` → `DATABASE_URL` → `POSTGRES_URL` → `PRISMA_DATABASE_URL` → `SUPABASE_DB_URL` → `TIDB_URL` → `MYSQL_URL` → `TURSO_DATABASE_URL`；`NEKOLOG_DB_DIALECT` 可强制方言。Neon / Supabase 主机会自动启用 TLS。Serverless 环境没有可持久磁盘：**必须用服务端数据库**（Neon / TiDB / Turso），媒体请配 `storage.driver=s3`；缺配置时应用会明确报错而不是悄悄退回 SQLite。
 
-### EdgeOne Makers
+| 平台 | 入口 | 路由约定 |
+| --- | --- | --- |
+| Vercel | `api/index.js` → `src/entries/vercel.js` | `rewrites` 负向匹配 `/_nk/`，静态直出 |
+| EdgeOne Makers | `cloud-functions/[[default]].js` → `src/entries/makers.js` | 文件即路由 + `onRequest(context) → Response`；静态资源天然优先于函数 |
+| 容器 / 裸机 | `server.js` | `node server.js` |
+| 静态托管 + 远端后端 | `npm run export` | WindRelease 式：内容在边缘，`site.api_base` 指向后端 |
 
-- 入口 `src/entries/edgeone.js` 同时兼容三种调用形态：`(req, res)`、`(event, context)`（返回 `{statusCode, headers, body, isBase64Encoded}`）、`fetch(request)`（返回 `Response`）。
-- `edgeone.json` 给出运行时、入口与通配路由建议；`NEKOLOG_DATA=/tmp` 以获得可写的临时目录。
-- 私钥（数据库、S3、验证 Secret）留在服务端；需要把校验请求下沉时填 `captcha.verify_endpoint` 或 `ext.worker_base`。
+Makers 侧的 `edgeone.json` 使用新版字段（`cloudFunctions.regions` / `maxDuration` / `externalNodeModules`），已通过官方 CLI 的 `edgeone validate`（`none error in configuration file`）。因为大量使用运行时 `await import()`，`marked`、`js-yaml`、`pg`、`mysql2`、`@libsql/client`、`@aws-sdk/client-s3`、`ioredis` 必须留在 `externalNodeModules`，否则打包后运行时找不到。
 
-### 容器 / 任意 Node 主机
-
-```bash
-NEKOLOG_DB_URL=postgres://user:pass@host/db node server.js
-```
-
----
+平台桥接（`context.request` ↔ Node `req/res`、多值 `Set-Cookie`、`context.env` 并入 `process.env`、`context.clientIp` 写入 `x-forwarded-for` 以保证限流按真实访客计数）由 `tests/06-serverless.test.js` 按平台规定的调用形状直接验证，无需真实部署即可回归。
 
 ## 功能地图
 
@@ -130,6 +123,7 @@ node tests/run.js --only="http / API"
 | defaults 契约 | 10 | 键唯一、类型合法、默认值在选项内、分区一致、密钥不得 public、图标字段不得预置地址 |
 | services | 57 | 头像优先级与镜像源、本机验证出题/消费/失败关闭、反垃圾 11 条规则与 Akismet 代理、存储类型与体积与文件名消毒、Hexo 导入（文件/目录/zip/跳过/round-trip）、tag plugin 转换、模型统计 |
 | http | 72 | 安装向导全链路与令牌校验、登录/锁定/改密失效/伪造 Cookie、路径改名、文章页面说说友链媒体 CRUD、评论审核与嵌套与关闭、外部评论注入、CSRF、密钥不回显、路径前缀即时生效、密码文章解锁、API 过滤与限流与令牌边界、RSS/sitemap、状态码与响应头、libsql 真实方言 |
+| serverless | 14 | Makers onRequest→Response 桥接（SSR / 404 / POST body / Set-Cookie / 静态兜底 / clientIp）、Vercel (req,res)、dist 产物完整性、edgeone.json 字段合法 |
 | qexo | 24 | Qexo 端点归一、字段映射与脏数据容错、鉴权/超时/负缓存、create·merge·幂等导入、local/qexo/merge 三模式、后台端点的 CSRF 与密钥不外泄 |
 | deploy/contract/runtime/export | 20 | 新增：静态导出产物与清单、CORS 精确放行与预检、migrations SQL 与 DDL 同源、CLI 迁移 | vercel.json 与入口、edgeone 三种运行时形态、依赖布局、CSS 变量契约（无未定义变量）、运行时路由表与前端调用一一对应、真实 http 服务启动、渲染性能基线 |
 

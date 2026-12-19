@@ -7,13 +7,51 @@ export const DOC_PAGES = [
     id: "start",
     title: "上手与部署",
     icon: "rocket_launch",
-    md: `## 部署到 Vercel
+    md: `## 部署到 Vercel（前后端一起上线）
 
-1. 仓库根目录即项目，框架入口是 \`src/vercel.js\`（默认导出的函数签名是 Node 的 \`(req, res)\`）。
-2. 建议直接把数据库放在 Turso / Supabase / Neon：\`NEKOLOG_DB_URL\` 填连接串，\`NEKOLOG_DB_DIALECT\` 填 \`libsql\` / \`pg\` / \`mysql\`。
-3. 静态资源与上传：把 \`storage.driver\` 设为 \`s3\`，配 \`NEKOLOG_S3_BUCKET\` / \`NEKOLOG_S3_KEY\` / \`NEKOLOG_S3_SECRET\` 与 \`storage.endpoint\` / \`storage.public_base\`。Vercel 的函数文件系统只读且请求间不共享，本地盘不可用。
-4. 建议设置 \`NEKOLOG_SECRET\`（会话签名密钥），否则安装时会自动生成并写入数据库。
-5. 依赖：\`pg\` / \`mysql2\` / \`@libsql/client\` / \`@aws-sdk/client-s3\` / \`ioredis\` 在 optionalDependencies 中，按需移入 dependencies 再部署，否则构建时会被裁掉。
+零构建：\`npm run build:serverless\` 只是把 \`public/\` 的静态资源、\`src/\`、两个平台入口组装成 \`dist/\`，不做打包编译。
+
+\`\`\`bash
+npm i -g vercel          # 或 npx vercel
+vercel link
+vercel env add NEKOLOG_SECRET production
+vercel env add POSTGRES_URL production      # Neon 集成会自动注入这个变量
+vercel --prod
+\`\`\`
+
+\`vercel.json\` 已配好：\`framework: null\`、\`buildCommand: npm run build:serverless\`、\`outputDirectory: dist\`、\`functions["api/index.js"].runtime = nodejs22.x\`，并用 \`rewrites\` 的负向匹配 \`/((?!_nk/).*)\` 让 \`/_nk/*\` 静态资源直接由边缘返回、不进函数。
+
+数据库连接串可按平台习惯注入，应用按下列顺序取第一个非空值：\`NEKOLOG_DB_URL\` → \`DATABASE_URL\` → \`POSTGRES_URL\` → \`PRISMA_DATABASE_URL\` → \`SUPABASE_DB_URL\` → \`TIDB_URL\` → \`MYSQL_URL\` → \`TURSO_DATABASE_URL\`（所以接 Neon 时什么都不用改，Vercel 注入的 \`POSTGRES_URL\` 就会被识别为 pg 方言并自动开 TLS）。
+
+务必注意：Vercel 的函数文件系统只读、实例间不共享，首次请求会跳 \`/setup\` 完成安装。**不要**用 SQLite；媒体上传需要把 \`storage.driver\` 设为 \`s3\`（R2 / OSS / COS 均可），请求体上限 4.5MB。
+
+## 部署到 EdgeOne Makers
+
+Makers 的 Node 云函数是「文件即路由」：仓库根目录的 \`cloud-functions/[[default]].js\` 捕获所有未命中静态资源的路径（含 \`/\`、\`/post/x/\`、\`/api/v1/*\`、\`/admin/*\`），返回标准 \`Response\`。平台规则：**静态资源优先级高于函数路由**，因此 \`dist/_nk/*\` 由边缘直出，函数只处理动态部分 —— 这正是「前后端一起上线」想要的形态。
+
+\`\`\`bash
+npx --yes edgeone@latest makers deploy                  # 已登录
+npx --yes edgeone@latest makers deploy --anonymous      # 匿名预览，60 分钟内 makers claim 认领
+\`\`\`
+
+\`edgeone.json\`（已通过官方 CLI 的 \`edgeone validate\`，输出 \`none error in configuration file\`）关键项：
+
+| 字段 | 值 | 说明 |
+| --- | --- | --- |
+| \`installCommand\` | \`npm install --omit=dev\` | 平台侧安装 |
+| \`buildCommand\` | \`npm run build:serverless\` | 组装 dist |
+| \`outputDirectory\` | \`dist\` | 静态 + 函数 + src |
+| \`nodeVersion\` | \`22.21.0\` 之一 | 必须用平台推荐版本，否则可能构建失败 |
+| \`cloudFunctions.regions\` | mainland / overseas 各一个地域数组 | 新版字段，旧的 \`mainlandRegions\` 已弃用 |
+| \`cloudFunctions.maxDuration\` | 30 | SSR + 数据库首查余量 |
+| \`cloudFunctions.externalNodeModules\` | marked、js-yaml、pg、mysql2、@libsql/client、@aws-sdk/client-s3、ioredis | 我们大量使用运行时 \`await import()\`，这些包必须外置，否则打包后找不到 |
+| \`headers\` | \`/_nk/*\` 长缓存 + \`nosniff\` | 命中静态优先，不进函数 |
+
+入口桥接在 \`src/entries/makers.js\`：把平台的 \`context.request\` 还原成 Node 风格的 \`(req, res)\`，交给与应用主体相同的 \`dispatch\`，再把响应还原成 \`Response\`（含多值 \`Set-Cookie\`、二进制主体、HEAD 空BODY）。平台只在 \`context.env\` 提供的项目变量会被并入 \`process.env\`；\`context.clientIp\` 会写进 \`x-forwarded-for\`，否则限流会把所有访客算成同一个 IP。这些都在 \`tests/06-serverless.test.js\` 里用平台规定的调用形状直接验证，不需要真实部署。
+
+另外 \`src/entries/edgeone.js\` 保留了腾讯云 SCF / API 网关的事件形态（\`(event, context) -> {statusCode, headers, body, isBase64Encoded}\`）与 \`fetch(request)\` 形态，用于 Makers 之外的腾讯系部署。
+
+媒体与上传：Makers 函数同样没有可持久化的盘，请把 \`storage.driver\` 设为 \`s3\`，端点填 R2 / COS 兼容 S3 接口，并设置 \`storage.public_base\` 走 CDN。
 
 ## 静态导出（WindRelease 式：边缘静态 + 远端后端）
 

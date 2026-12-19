@@ -17,9 +17,11 @@
     "export": "node scripts/export-static.js",
     "db:migrate": "node scripts/migrate.js",
     "db:sql": "node scripts/migrate.js sql",
-    "deploy:vercel": "npx vercel deploy --prod",
-    "deploy:edgeone": "npx edgeone deploy",
-    "icons": "node scripts/build-icons.js"
+    "deploy:vercel": "npx --yes vercel@latest deploy --prod",
+    "deploy:edgeone": "npx --yes edgeone@latest makers deploy",
+    "icons": "node scripts/build-icons.js",
+    "build:serverless": "node scripts/build-serverless.js",
+    "deploy:edgeone:anon": "npx --yes edgeone@latest makers deploy --anonymous --skip-ai-gateway-sync --json"
   },
   "dependencies": {
     "js-yaml": "^4.1.0",

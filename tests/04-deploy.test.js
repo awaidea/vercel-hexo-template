@@ -34,18 +34,28 @@ suite("deploy / Vercel", () => {
 });
 
 suite("deploy / EdgeOne", () => {
-  test("edgeone.json 指向的入口与导出名存在", async () => {
+  test("edgeone.json 走 Makers 契约：构建输出目录 + 云函数配置", () => {
     const cfg = JSON.parse(rd("edgeone.json"));
-    ok(existsSync(join(ROOT, cfg.entry)), `入口文件不存在: ${cfg.entry}`);
-    const mod = await import("../src/entries/edgeone.js");
-    eq(typeof mod[cfg.export], "function", `未导出 ${cfg.export}`);
-    eq(typeof mod.fetch, "function", "应兼容 fetch(request) 形态");
-    eq(typeof mod.handleNode, "function", "应兼容 (req,res) 形态");
+    eq(cfg.outputDirectory, "dist");
+    has(cfg.buildCommand, "build:serverless");
+    ok((cfg.cloudFunctions?.maxDuration ?? cfg.cloudFunctions?.nodejs?.maxDuration) >= 30, "SSR 函数需要足够时长");
+    ok(existsSync(join(ROOT, "cloud-functions", "[[default]].js")), "缺少 Makers 云函数入口");
+    ok(existsSync(join(ROOT, "src", "entries", "makers.js")), "缺少 Makers 桥接实现");
   });
-  test("事件形态可产出平台要求的响应结构", async () => {
+
+  test("Makers 桥接三种运行时形态都可用（fetch / event / node）", async () => {
+    const makers = await import("../src/entries/makers.js");
+    eq(typeof makers.onRequest, "function");
+    eq(typeof makers.handleRequest, "function");
+    ok(typeof makers.default === "function", "默认导出应为 handler");
+  });
+
+  test("SCF / API 网关事件形态仍受支持（EdgeOne 之外的腾讯系部署）", async () => {
     const mod = await import("../src/entries/edgeone.js");
     eq(typeof mod.handler, "function");
-    eq(typeof mod.main, "function", "SCF 常见导出名 main 也应可用");
+    eq(typeof mod.main, "function");
+    eq(typeof mod.fetch, "function");
+    eq(typeof mod.handleNode, "function");
   });
 });
 

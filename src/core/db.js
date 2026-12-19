@@ -83,7 +83,9 @@ async function loadDriver(dialect, cfg) {
   if (dialect === "libsql") {
     const mod = await importEq("@libsql/client");
     if (!mod) throw dbError("缺少依赖 @libsql/client，请先 npm i @libsql/client", 500, "missing_dependency");
-    const client = mod.createClient({ url: cfg.url, authToken: cfg.authToken || cfg.token || undefined });
+    // Turso 的鉴权 token 常由平台单独注入（TURSO_AUTH_TOKEN），因此也读设置项与环境变量
+    const token = cfg.authToken || cfg.token || process.env.NEKOLOG_DB_TOKEN || process.env.TURSO_AUTH_TOKEN || "";
+    const client = mod.createClient({ url: cfg.url, authToken: String(token).trim() || undefined });
     return { kind: "libsql", client };
   }
   if (dialect === "pg") {

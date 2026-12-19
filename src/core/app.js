@@ -65,12 +65,34 @@ function ensureGitignore() {
   }
 }
 
+// 各平台注入数据库连接串时使用的环境变量名（按优先级），免去手写 NEKOLOG_DB_URL 这一步：
+// Vercel 的 Neon 集成会注入 POSTGRES_URL / DATABASE_URL；Supabase、Neon 控制台也用同名变量
+const DB_URL_ENVS = ["NEKOLOG_DB_URL", "DATABASE_URL", "POSTGRES_URL", "PRISMA_DATABASE_URL", "SUPABASE_DB_URL", "TIDB_URL", "MYSQL_URL", "TURSO_DATABASE_URL"];
+const DB_TOKEN_ENVS = ["NEKOLOG_DB_TOKEN", "TURSO_AUTH_TOKEN", "DATABASE_AUTH_TOKEN"];
+
+/** 是否运行在无持久磁盘的 Serverless 环境（此时 SQLite / 本地上传都不可用） */
+export function isServerless() {
+  return Boolean(process.env.VERCEL || process.env.CLOUDFLARE_ENV || process.env.EO_RUNTIME || process.env.MAKERS_RUNTIME || process.env.AWS_LAMBDA_FUNCTION_VERSION);
+}
+
 export function dbConfigFromEnv() {
-  const url = String(process.env.NEKOLOG_DB_URL || "").trim();
-  if (url) return { dialect: process.env.NEKOLOG_DB_DIALECT || dialectOf(url), url };
+  for (const key of DB_URL_ENVS) {
+    const url = String(process.env[key] || "").trim();
+    if (!url) continue;
+    const token = DB_TOKEN_ENVS.map((k) => process.env[k]).find((v) => String(v || "").trim());
+    const dialect = process.env.NEKOLOG_DB_DIALECT || dialectOf(url);
+    return { dialect, url: dialect === "libsql" && !/^http|^libsql/.test(url) ? url : url, authToken: token || undefined };
+  }
   const cfg = readConfigFile();
-  if (cfg.db) {
-    return { dialect: cfg.db.dialect || dialectOf(cfg.db.url), url: cfg.db.url || "", path: cfg.db.path || "./data/nekolog.db" };
+  if (cfg.db && (cfg.db.url || cfg.db.path)) {
+    return { dialect: cfg.db.dialect || dialectOf(cfg.db.url), url: cfg.db.url || "", path: cfg.db.path || "", authToken: cfg.db.token_db || undefined };
+  }
+  // 无持久磁盘时不要退到 SQLite：会静默丢数据，直接把问题暴露出来
+  if (isServerless()) {
+    const err = new Error("缺少数据库配置：请设置 NEKOLOG_DB_URL（或 POSTGRES_URL / DATABASE_URL / TIDB_DB 别名）");
+    err.code = "db_not_configured";
+    err.status = 503;
+    throw err;
   }
   return { dialect: "sqlite", url: "", path: "./data/nekolog.db" };
 }
