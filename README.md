@@ -89,7 +89,7 @@ NEKOLOG_DB_URL=postgres://user:pass@host/db node server.js
 | 类 Hexo 页面系统 | 文章、自定义页面、归档、分类、标签、说说、友链、搜索，路径前缀全部可配置，可与原 Hexo permalink 对齐 |
 | Hexo 无缝迁移 | 后台「工具」支持多选 `.md`、`_posts` zip、服务器目录路径；front-matter 别名与 `<!-- more -->` 摘要保留；Butterfly tag plugins（note/btn/hide/folding/quot/asset_*/tabs/flink/iframe 等）自动转换 |
 | 说说 | `nk_notes`，图片、心情/天气/位置、隐私级别、点赞、内联评论 |
-| 友链 | `nk_links` + 申请队列（前台申请表 → 后台审核），卡片/列表/轮播三种布局 |
+| 友链 | `nk_links` + 申请队列（前台申请表 → 后台审核），卡片/列表/轮播三种布局；可对接 **Qexo** 数据源（`local` / `qexo` / `merge` 三模式或一次性导入落库，幂等、本地字段优先、上游挂掉自动降级） |
 | 评论 | 本机系统（嵌套、审核、Markdown、点赞、站长回复）或外部系统（Waline/Artalk/Twikoo/Giscus 等，注入脚本 + `#comment-mount`） |
 | 身份与头像 | 游客（昵称 + 邮箱 + 网站可选）或登录；头像按 `qq,gravatar,site` 优先级解析，Gravatar 源可换成国内镜像，全部落空时用纯 CSS 首字母色块 |
 | 反垃圾 | 蜜罐、关键词/域名/IP 黑名单、外链阈值、指纹去重、频率限制、Akismet（可经 Worker 代理），带评分与原因留痕 |
@@ -130,6 +130,7 @@ node tests/run.js --only="http / API"
 | defaults 契约 | 10 | 键唯一、类型合法、默认值在选项内、分区一致、密钥不得 public、图标字段不得预置地址 |
 | services | 57 | 头像优先级与镜像源、本机验证出题/消费/失败关闭、反垃圾 11 条规则与 Akismet 代理、存储类型与体积与文件名消毒、Hexo 导入（文件/目录/zip/跳过/round-trip）、tag plugin 转换、模型统计 |
 | http | 72 | 安装向导全链路与令牌校验、登录/锁定/改密失效/伪造 Cookie、路径改名、文章页面说说友链媒体 CRUD、评论审核与嵌套与关闭、外部评论注入、CSRF、密钥不回显、路径前缀即时生效、密码文章解锁、API 过滤与限流与令牌边界、RSS/sitemap、状态码与响应头、libsql 真实方言 |
+| qexo | 24 | Qexo 端点归一、字段映射与脏数据容错、鉴权/超时/负缓存、create·merge·幂等导入、local/qexo/merge 三模式、后台端点的 CSRF 与密钥不外泄 |
 | deploy/contract/runtime/export | 20 | 新增：静态导出产物与清单、CORS 精确放行与预检、migrations SQL 与 DDL 同源、CLI 迁移 | vercel.json 与入口、edgeone 三种运行时形态、依赖布局、CSS 变量契约（无未定义变量）、运行时路由表与前端调用一一对应、真实 http 服务启动、渲染性能基线 |
 
 ## 代码结构
@@ -148,6 +149,7 @@ src/core/
   auth.js                 签名 Cookie 会话、CSRF、登录锁定、API 令牌
   app.js                  装配与实例复用（配置变化自动重建）
 src/services/             cache(Redis) / storage(S3|本地) / avatar / captcha / spam
+                          qexo.js(Qexo 客户端) / link-sync.js(友链同步与数据源决议)
                           importer(Hexo 迁移 + ZIP) / exporter / hexo-tags(标签插件转换)
 src/routes/               assets / public / api / admin / admin-content / installer
 src/views/                layout / components / site / admin* / docs / installer

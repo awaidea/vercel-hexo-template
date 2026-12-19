@@ -119,8 +119,9 @@ export function noteEditor({ app, note = null, notes = [] }) {
 }
 
 /* ---------------- 友链 ---------------- */
-export function linksAdmin({ app, links, requests }) {
+export function linksAdmin({ app, c, links, requests, preview = null, ok = "", err = "", lines = [] }) {
   const base = app.settings.get("security.admin_path") || "/admin";
+  const qexoPanel = qexoSection(app, base, { preview, ok, err, lines, csrf: c?.state?.csrf || "" });
   return `<div class="split">
     <form class="panel" method="post" action="${escAttr(base)}/links/save">
       <input type="hidden" name="id" value="${escAttr("")}">
@@ -150,8 +151,9 @@ export function linksAdmin({ app, links, requests }) {
           .join("")}</tbody></table>` : `<p class="empty">暂无待审申请</p>`}
     </section>
   </div>
+  ${qexoPanel}
   <section class="panel">
-    <h2>${icon("list")}全部友链</h2>
+    <h2>${icon("list")}全部友链 <small class="hint">来源：${esc(linkSourceLabel(app))}</small></h2>
     <table class="tbl"><thead><tr><th>站点</th><th>分组</th><th>状态与主色</th><th>排序</th><th>操作</th></tr></thead><tbody>${links
       .map(
         (l) => `<tr><td>${l.avatar ? `<img class="fav" src="${escAttr(l.avatar)}" alt="">` : ""}<b>${esc(l.name)}</b><br><small class="mono">${esc(l.url)}</small></td>
@@ -227,6 +229,61 @@ export function mediaAdmin({ app, items, storage }) {
     )
     .join("")}</div>` : `<p class="empty">媒体库为空</p>`}`;
 }
+export function linkSourceLabel(app) {
+  const src = String(app.settings.get("page.links_source") || "local");
+  const ep = String(app.settings.get("qexo.endpoint") || "").trim();
+  return { local: "本地", qexo: `Qexo（${ep || "未配置端点"}）`, merge: `Qexo + 本地（${ep || "未配置端点"}）` }[src] || src;
+}
+
+/** Qexo 友链同步面板：连通性、差异预览、执行导入（不落库的预览优先，避免误操作） */
+function qexoSection(app, base, ctx) {
+  const { preview, ok, err, lines, csrf } = ctx;
+  const ep = escAttr(app.settings.get("qexo.endpoint") || "");
+  const tokenSet = Boolean(app.settings.get("qexo.token"));
+  const group = escAttr(app.settings.get("qexo.group_name") || "友情链接");
+  const cache = Number(app.settings.get("qexo.cache_secs") ?? 300);
+  const rows = preview
+    ? (preview.plan || [])
+        .filter((p) => p.action !== "unchanged")
+        .slice(0, 120)
+        .map((p) => {
+          const f = p.incoming || {};
+          const badge = { create: ["新增", "ok"], update: ["更新", "warn"], skip: ["跳过", ""] }[p.action] || ["一致", ""];
+          return `<tr><td><span class="st ${badge[1]}">${badge[0]}</span></td>
+            <td><b>${esc(f.name || "")}</b><br><small class="mono">${esc(f.url || "")}</small></td>
+            <td class="mono small">${esc(p.reason || "")}</td>
+            <td>${f.avatar ? `<img class="fav" src="${escAttr(f.avatar)}" alt="" loading="lazy">` : "—"}</td>
+            <td class="mono small">${esc(String(f.time || ""))}</td></tr>`;
+        })
+        .join("")
+    : "";
+  const stats = preview?.stats || {};
+  return `<section class="panel qexo">
+    <h2>${icon("extension")}<span>Qexo 友链同步</span><small class="hint">公开端点 /pub/friends；填 Token 可读含隐藏项的 /pub/get_friends</small></h2>
+    ${err ? `<div class="flash err"><i class="ms">error</i>${esc(err)}</div>` : ""}
+    ${ok ? `<div class="flash"><i class="ms">task_alt</i>${esc(ok)}</div>` : ""}
+    <form method="post" action="${escAttr(base)}/links/qexo/preview" class="form-grid" data-qexo>
+      <label class="span3">Qexo 端点<input name="endpoint" value="${ep}" placeholder="https://panel.catp.cc"></label>
+      <label>API Token<span class="hint">${tokenSet ? "已保存，留空表示不修改" : "可选，仅导入隐藏项时需要"}</span><input name="token" type="password" autocomplete="off" placeholder="${tokenSet ? "••••••••" : "留空则只读公开友链"}"></label>
+      <label>导入分组<input name="group" value="${group}" maxlength="20"></label>
+      <label>缓存（秒）<input name="cache_secs" type="number" min="0" max="86400" value="${cache}"></label>
+      <label>模式<select name="mode"><option value="create">只新增（已有条目不动）</option><option value="merge">合并更新（源站字段覆盖，手动项优先）</option></select></label>
+      <label class="sw"><input type="checkbox" name="include_hidden" value="1"><span>包含隐藏友链（需 Token）</span></label>
+      <label class="sw"><input type="checkbox" name="by_time" value="1"><span>按源站时间排序</span></label>
+      <label class="sw"><input type="checkbox" name="force" value="1"><span>忽略缓存强制拉取</span></label>
+      <input type="hidden" name="_csrf" value="${escAttr(csrf)}">
+      <div class="span3 row">
+        <button class="primary" type="submit">${icon("download")}预览差异</button>
+        <button class="mini" formaction="${escAttr(base)}/links/qexo/test" type="submit">${icon("bolt")}仅测试连通</button>
+        <button class="mini" formaction="${escAttr(base)}/links/qexo/apply" type="submit" data-confirm="把上一步预览的结果写入友链表？已有条目不会被删除。">${icon("inventory_2")}执行导入</button>
+      </div>
+    </form>
+    ${preview ? `<p class="hint">源站 ${preview.total} 条 · 待新增 ${stats.create || 0} · 待更新 ${stats.update || 0} · 一致 ${stats.unchanged || 0} · 跳过 ${stats.skip || 0} · 数据来自 ${esc(preview.source || "qexo")}</p>` : ""}
+    ${preview ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>动作</th><th>站点</th><th>说明</th><th>头像</th><th>源站ID</th></tr></thead><tbody>${rows || '<tr><td colspan="5" class="empty">没有需要变更的条目</td></tr>'}</tbody></table></div>` : ""}
+    ${lines.length ? `<details><summary>导入明细（${lines.length}）</summary><ul class="mono small">${lines.map((l) => `<li>${esc(l)}</li>`).join("")}</ul></details>` : ""}
+  </section>`;
+}
+
 const kb = (n) => (Number(n) > 1024 * 1024 ? (n / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round((n || 0) / 1024)) + " KB");
 const truncName = (n) => (String(n || "").length > 22 ? String(n).slice(0, 10) + "…" + String(n).slice(-9) : String(n || ""));
 

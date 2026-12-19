@@ -3,7 +3,20 @@
 // 路径前缀全部来自设置项，迁移 Hexo 时可对齐 permalink 保持旧链接不变。
 
 import { absUrl, fmtDate, iso, renderMarkdown, safeHtml, sign } from "../core/util.js";
-import { archive, countWords, hydratePost, listLinks, listNotes, listPosts, termCloud } from "../core/models.js";
+import { archive, countWords, hydratePost, listNotes, listPosts, termCloud } from "../core/models.js";
+
+/** 友链数据：按设置走本地 / Qexo / 合并（远程不可达时自动降级为本地） */
+async function linkData(c) {
+  const { resolveLinks } = await import("../services/link-sync.js");
+  try {
+    return await resolveLinks({ store: c.app.store, qexo: c.app.qexo(), settings: c.app.settings });
+  } catch (err) {
+    console.warn("[nekolog] 友链数据源异常，回退本地：", String(err.message || err).slice(0, 120));
+    const { listLinks } = await import("../core/models.js");
+    const local = await listLinks(c.app.store, { status: "active" });
+    return { ...local, degraded: true, note: "数据源异常，已回退本地" };
+  }
+}
 import { renderSite } from "../views/site.js";
 
 export function registerPublic(app) {
@@ -20,7 +33,7 @@ export function registerPublic(app) {
       app.stats(),
       termCloud(app.store, "category"),
       termCloud(app.store, "tag"),
-      listLinks(app.store, { status: "active" }),
+      localLinks(),
       listNotes(app.store, { limit: 6 }),
       app.store.db.all("SELECT * FROM `nk_comments` WHERE `status`='approved' ORDER BY `created_at` DESC LIMIT 5"),
       app.store.db.all("SELECT `slug`,`title` FROM `nk_posts` WHERE `status`='publish' ORDER BY `date` DESC LIMIT 1"),
@@ -30,6 +43,7 @@ export function registerPublic(app) {
       terms: { category: cats, tag: tags },
       links: links.items,
       groups: links.groups,
+      // linkMeta 由 withLinks() 按当前数据源覆盖，这里先占位保证模板不炸
       notes,
       comments: comments.map((x) => ({ ...x, author: x.author || "匿名" })),
       sidePosts: posts,
@@ -37,6 +51,12 @@ export function registerPublic(app) {
     ctx.comments = ctx.comments.map((x) => ({ ...x, link: linkFor(app, x) }));
     await app.cache.set(key, ctx, 60);
     return ctx;
+  };
+
+  /** 用当前数据源（本地 / Qexo / 合并）覆盖友链上下文；自身带缓存 TTL */
+  const withLinks = async (c, ctx) => {
+    const data = await linkData(c);
+    return { ...ctx, links: data.items, items: data.items, groups: data.groups, linkMeta: data };
   };
 
   app.stats = async () => {
@@ -51,6 +71,12 @@ export function registerPublic(app) {
     };
     await app.cache.set("ctx:stats", value, 60);
     return value;
+  };
+
+  // 通用上下文里只放本地友链（可安全缓存）；远端数据由 withLinks() 按自身 TTL 覆盖
+  const localLinks = async () => {
+    const { listLinks } = await import("../core/models.js");
+    return listLinks(app.store, { status: "active" });
   };
 
   const linkFor = (a, row) => {
@@ -73,7 +99,7 @@ export function registerPublic(app) {
     const pages = Math.max(1, Math.ceil(total / per));
     if (page > pages) return redirect404(c, app);
     app.pinnedPosts = set.get("layout.pinned_note") ? pinned.filter((p) => Number(p.sticky)) : [];
-    c.html(V.home({ ...ctx, c, app, posts, page, pages }));
+    c.html(V.home({ ...(await withLinks(c, ctx)), c, app, posts, page, pages }));
   });
 
 
@@ -86,7 +112,7 @@ export function registerPublic(app) {
     const pages = Math.max(1, Math.ceil(ctx.stats.posts / per));
     if (page > pages) return redirect404(c, app);
     app.pinnedPosts = [];
-    c.html(V.home({ ...ctx, c, app, posts, page, pages }));
+    c.html(V.home({ ...(await withLinks(c, ctx)), c, app, posts, page, pages }));
   });
 
   const showPost = async (c) => {
@@ -162,7 +188,7 @@ export function registerPublic(app) {
 
   app.router.get("/links/", async (c) => {
     const ctx = await loadSide();
-    c.html(V.links({ ...ctx, c, app, groups: ctx.groups, items: ctx.links }));
+    c.html(V.links({ ...(await withLinks(c, ctx)), c, app }));
   });
 
   app.router.get("/archive/", async (c) => {

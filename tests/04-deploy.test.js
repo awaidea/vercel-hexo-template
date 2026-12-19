@@ -527,7 +527,7 @@ await suite("design / 形状与导航", () => {
         const t = readFileSync(p, "utf8");
         for (const m of t.matchAll(/\bicon(?:Tag)?\(\s*"([a-z_0-9]+)"/g)) used.add(m[1]);
         for (const m of t.matchAll(/\bnkIcon\(\s*"([a-z_0-9]+)"/g)) used.add(m[1]);
-        for (const m of t.matchAll(/icon:\s*"([a-z_0-9]+)"/g)) used.add(m[1]);
+        for (const m of t.matchAll(/(?:^|[\s{,(])icon:\s*"([a-z_0-9]+)"/g)) used.add(m[1]);
       }
     }
     const missing = [...used].filter((n) => resolveIcon(n) === "dot" && !ICONS[n]);

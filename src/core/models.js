@@ -311,6 +311,8 @@ export async function saveLink(store, id, input) {
     color: input.color || "",
     sort: Number(input.sort || 0) || 0,
     status: ["active", "hidden", "pending", "broken"].includes(input.status) ? input.status : "active",
+    external_id: String(input.external_id || "").slice(0, 64),
+    clicks: Number(input.clicks || 0) || 0,
     created_at: input.created_at || iso(new Date()),
   };
   if (id) await store.links.update(id, row);

@@ -2,7 +2,7 @@
 // 逻辑表结构：column 类型由 db.js 按方言映射（id/text/long/int/bool/ts）。
 // 时间戳统一存 ISO-8601 字符串，字典序 == 时间序，跨方言可用。
 
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 
 export const DATABASE_SCHEMA = [
   {
@@ -140,6 +140,7 @@ export const DATABASE_SCHEMA = [
       ["description", "text", ""],
       ["group_name", "key", ""],
       ["color", "key", ""],
+      ["external_id", "key", ""], // 外部数据源主键（Qexo 的 time 字段），用于同步去重与回写
       ["sort", "int", "NOT NULL"],
       ["status", "key", "NOT NULL"], // active | hidden | pending | broken
       ["clicks", "int", "NOT NULL"],

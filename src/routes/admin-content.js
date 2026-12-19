@@ -151,10 +151,83 @@ export function registerContent(app, base) {
   });
 
   /* ---------------- 友链 ---------------- */
-  app.router.get(`${base}/links`, { auth: true, session: true }, async (c) => {
+  const linksPage = async (c, extra = {}) => {
     const { listLinks } = await import("../core/models.js");
-    const [all, requests] = await Promise.all([listLinks(app.store, {}), app.store.linkRequests.find({ status: "pending" }, { limit: 100 })]);
-    c.html(adminShell({ c, app, title: "友情链接", section: "content", body: linksAdmin({ app, links: all.items, requests }), wide: true }));
+    const [all, requests] = await Promise.all([
+      listLinks(app.store, {}),
+      app.store.linkRequests.find({ status: "pending" }, { limit: 100, sort: "created_at", dir: "desc" }),
+    ]);
+    return adminShell({ c, app, title: "友情链接", section: "content", body: linksAdmin({ c, app, links: all.items, requests, ...extra }), wide: true });
+  };
+
+  /** 表单参数 -> Qexo 客户端；token 传掩码表示沿用已保存的值 */
+  const qexoFrom = async (c) => {
+    const { Qexo, normalizeEndpoint } = await import("../services/qexo.js");
+    const saved = String(app.settings.get("qexo.token") || "");
+    const sent = String(c.body?.token ?? "").trim();
+    return new Qexo({
+      endpoint: normalizeEndpoint(String(c.body?.endpoint || app.settings.get("qexo.endpoint") || "")),
+      token: !sent || /^•+$/.test(sent) ? saved : sent,
+      cache: app.cache,
+      cacheTtl: Number(c.body?.cache_secs ?? app.settings.get("qexo.cache_secs")) || 0,
+    });
+  };
+
+  app.router.get(`${base}/links`, { auth: true, session: true }, async (c) => {
+    c.html(await linksPage(c));
+  });
+
+  /* ---------------- Qexo 友链：连通性 / 预览差异 / 执行导入 ---------------- */
+  app.router.post(`${base}/links/qexo/test`, { auth: true, session: true }, async (c) => {
+    csrf(c);
+    const q = await qexoFrom(c);
+    if (!q.configured) return c.html(await linksPage(c, { err: "请先填写 Qexo 端点" }), 400);
+    const r = await q.ping();
+    return r.ok
+      ? c.html(await linksPage(c, { ok: `连接成功：${r.endpoint} · Qexo 侧 ${r.posts ?? "?"} 篇文章` }))
+      : c.html(await linksPage(c, { err: `连接失败：${r.error}` }), 502);
+  });
+
+  app.router.post(`${base}/links/qexo/preview`, { auth: true, session: true }, async (c) => {
+    csrf(c);
+    const q = await qexoFrom(c);
+    if (!q.configured) return c.html(await linksPage(c, { err: "请先填写 Qexo 端点" }), 400);
+    const includeHidden = String(c.body?.include_hidden) === "1" && Boolean(q.token);
+    const r = await q.listFriends({ includeHidden, force: String(c.body?.force) === "1" });
+    if (!r.friends.length) return c.html(await linksPage(c, { err: `拉取失败：${r.error || r.msg || "没有取到任何友链"}` }), 502);
+    const { planImport } = await import("../services/link-sync.js");
+    const plan = await planImport(app.store, r.friends, {
+      mode: c.body?.mode === "merge" ? "merge" : "create",
+      group: String(c.body?.group || app.settings.get("qexo.group_name") || "友情链接"),
+      includeHidden,
+      sort: String(c.body?.by_time) === "1",
+    });
+    return c.html(await linksPage(c, { preview: { ...plan, source: r.source, fetchedAt: r.fetchedAt, total: r.friends.length, includeHidden } }));
+  });
+
+  app.router.post(`${base}/links/qexo/apply`, { auth: true, session: true }, async (c) => {
+    csrf(c);
+    const q = await qexoFrom(c);
+    if (!q.configured) return c.html(await linksPage(c, { err: "请先填写 Qexo 端点" }), 400);
+    const includeHidden = String(c.body?.include_hidden) === "1" && Boolean(q.token);
+    const r = await q.listFriends({ includeHidden, force: true });
+    if (!r.friends.length) return c.html(await linksPage(c, { err: `拉取失败：${r.error || "没有取到任何友链"}` }), 502);
+    const { planImport, applyImport } = await import("../services/link-sync.js");
+    const plan = await planImport(app.store, r.friends, {
+      mode: c.body?.mode === "merge" ? "merge" : "create",
+      group: String(c.body?.group || app.settings.get("qexo.group_name") || "友情链接"),
+      includeHidden,
+      sort: String(c.body?.by_time) === "1",
+    });
+    const done = await applyImport(app.store, plan);
+    await touch();
+    await app.auth.log("info", "links.qexo.import", { endpoint: q.endpoint, mode: plan.mode, created: done.created, updated: done.updated, skipped: done.skipped }, c);
+    return c.html(
+      await linksPage(c, {
+        ok: `导入完成：新增 ${done.created} 条、更新 ${done.updated} 条、跳过 ${done.skipped} 条${done.failed ? `、失败 ${done.failed} 条` : ""}（源站共 ${r.friends.length} 条）`,
+        lines: done.log,
+      })
+    );
   });
   app.router.post(`${base}/links/save`, { auth: true, session: true }, async (c) => {
     csrf(c);

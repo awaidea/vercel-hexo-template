@@ -325,10 +325,23 @@ suite("defaults / 设置项契约", () => {
     for (const f of FIELDS) {
       const ns = f.key.split(".")[0];
       const override = { "theme.custom_css": "advanced", "theme.custom_js": "advanced", "theme.head_extra": "advanced" };
-      const expect = override[f.key] || { site: "site", icon: "appearance", theme: "appearance", brand: "appearance", layout: "layout", page: "layout", comment: "comment", captcha: "security", spam: "security", security: "security", db: "integrations", storage: "integrations", redis: "integrations", api: "integrations", ext: "integrations", adv: "advanced" }[ns];
+      const expect = override[f.key] || { site: "site", icon: "appearance", theme: "appearance", brand: "appearance", layout: "layout", page: "layout", comment: "comment", captcha: "security", spam: "security", security: "security", qexo: "integrations", db: "integrations", storage: "integrations", redis: "integrations", api: "integrations", ext: "integrations", adv: "advanced" }[ns];
       eq(f.section, expect, `${f.key} 分区应为 ${expect}`);
     }
   });
+  test("外部数据源设置项齐备且不泄露密钥", () => {
+    for (const k of ["qexo.endpoint", "qexo.token", "qexo.cache_secs", "qexo.group_name", "page.links_source"]) {
+      ok(FIELDS.some((f) => f.key === k), `缺少 ${k}`);
+    }
+    const token = FIELDS.find((f) => f.key === "qexo.token");
+    eq(token.type, "secret");
+    eq(token.public, false);
+    ok(!PUBLIC_KEYS.includes("qexo.token"));
+    ok(!PUBLIC_KEYS.includes("qexo.endpoint"), "端点属服务端配置，不应下发前台");
+    const src = FIELDS.find((f) => f.key === "page.links_source");
+    eq(src.options.join(","), "local,qexo,merge");
+  });
+
   test("密钥类字段永远不下发前台", () => {
     for (const k of SECRET_KEYS) {
       ok(!PUBLIC_KEYS.includes(k), `${k} 是密钥却标记为 public`);

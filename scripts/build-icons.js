@@ -26,7 +26,9 @@ const walk = (dir, out = []) => {
 };
 
 const seen = new Set();
-for (const p of walk(root)) {
+// 只扫描参与渲染的源码目录，脚本与测试里的字面量不算引用
+const sources = ["src", "public"].flatMap((d) => walk(join(root, d)));
+for (const p of sources) {
   const text = readFileSync(p, "utf8");
   for (const m of text.matchAll(/\bicon(?:Tag)?\(\s*"([a-z_0-9]+)"/g)) seen.add(m[1]);
   for (const m of text.matchAll(/\bnkIcon\("([a-z_0-9]+)"/g)) seen.add(m[1]);

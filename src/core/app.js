@@ -19,6 +19,7 @@ import { Storage } from "../services/storage.js";
 import { Captcha } from "../services/captcha.js";
 import { Spam } from "../services/spam.js";
 import { avatarFor, displayName, gravatarUrl } from "../services/avatar.js";
+import { Qexo } from "../services/qexo.js";
 
 import { registerPublic } from "../routes/public.js";
 import { registerApi } from "../routes/api.js";
@@ -170,6 +171,14 @@ export async function createApp(opts = {}) {
       c.redirect("/setup");
       return true;
     },
+    /** Qexo 客户端：每次按当前设置构造，改端点/token 不需要重启 */
+    qexo: () =>
+      new Qexo({
+        endpoint: settings.get("qexo.endpoint"),
+        token: settings.get("qexo.token"),
+        cache,
+        cacheTtl: settings.num("qexo.cache_secs"),
+      }),
     helpers: { esc, iso, renderMarkdown, safeHtml, avatarFor: (d) => avatarFor(settings, d), displayName: (d) => displayName(settings, d), gravatar: (email, size) => gravatarUrl(settings, email, size) },
     renderError(status, message, c) {
       if (!app.views?.error) return errorHtml(status, message);

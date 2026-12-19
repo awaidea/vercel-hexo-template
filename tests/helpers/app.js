@@ -38,7 +38,9 @@ export async function stubServer(handler) {
   const server = createServer(async (req, res) => {
     let body = "";
     for await (const c of req) body += c;
-    const out = handler({ url: req.url, method: req.method, body, headers: req.headers });
+    const out = await handler({ url: req.url, method: req.method, body, headers: req.headers });
+    // 返回 undefined 表示“不响应”，用于测试客户端超时分支
+    if (out === undefined || out === null) return;
     res.writeHead(out.status || 200, { "content-type": "application/json" });
     res.end(typeof out.body === "string" ? out.body : JSON.stringify(out.body ?? {}));
   });

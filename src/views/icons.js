@@ -248,6 +248,7 @@ Object.assign(ICONS, {
   "settings_applications": "M4 5h6v6H4zM14 5h6v6h-6zM4 15h6v5H4zM17 13.5a2.5 2.5 0 100 5 2.5 2.5 0 000-5z",
   widgets: "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM17 14v6M14 17h6",
   star: "M12 3.5l2.6 5.6 6 .8-4.4 4.2 1.1 6-5.3-2.9L6.7 20l1.1-6-4.4-4.2 6-.8L12 3.5z",
+  inventory_2: "M3 8l2-4h14l2 4M3 8h18v11a1 1 0 01-1 1H4a1 1 0 01-1-1V8zM9 12h6",
   health: "M12 4v16M4 12h16",
   bandage: "M6 4h12v16H6zM9 9.5h.01M12 9.5h.01M15 9.5h.01M9 14.5h.01M12 14.5h.01M15 14.5h.01",
 });

@@ -138,12 +138,13 @@ export const renderSite = {
     return shell({ c, app, title: `说说 · ${s.get("site.title")}`, body, mount: "notes" });
   },
 
-  links: ({ c, app, groups, items, stats, terms, notes, comments }) => {
+  links: ({ c, app, groups, items, stats, terms, notes, comments, linkMeta = null }) => {
     const s = app.settings;
     const intro = s.get("page.links_intro");
     const style = s.get("page.links_page_style");
     const body = `<main class="nk-main nk-wide" id="main">
       ${banner(app, { title: "友链", subtitle: `${items.length} 位朋友`, stats: null })}
+      ${linkMeta?.degraded && c.state?.isAdmin ? `<div class="nk-notice is-warning" data-notice>${icon("warning")}<div class="nk-notice-body">Qexo 数据源不可用，已回退本地友链。${esc(linkMeta.note || "")}</div></div>` : ""}
       ${intro ? `<div class="nk-prose md-body">${safeHtml(app.helpers.renderMarkdown(String(intro)).html)}</div>` : ""}
       ${groups
         .map(
