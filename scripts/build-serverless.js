@@ -137,7 +137,15 @@ async function main() {
       ) + "\n",
       "utf8"
     );
-    if (await exists(join(root, "edgeone.json"))) await cp(join(root, "edgeone.json"), join(out, "edgeone.json"));
+    // 仓库根的 edgeone.json 面向 Git 构建；上传的产物目录已经构建完毕，
+    // 必须去掉 buildCommand，否则平台会在只有静态产物的目录里执行构建脚本并失败。
+    if (await exists(join(root, "edgeone.json"))) {
+      const cfg = JSON.parse(await readFile(join(root, "edgeone.json"), "utf8"));
+      delete cfg.buildCommand;
+      // 上传目录本身就是产物根，不能再指向子目录 dist（否则平台找 dist/dist 会失败）。
+      cfg.outputDirectory = "./";
+      await writeFile(join(out, "edgeone.json"), JSON.stringify(cfg, null, 2) + "\n", "utf8");
+    }
     // 默认按官方模板布局：函数在项目根 cloud-functions/，静态输出只含资源。
     // 需要"直接上传整个产物目录"时设 NEKOLOG_INLINE_FUNCTIONS=1，把单文件 bundle 也放进静态输出。
     if (process.env.NEKOLOG_INLINE_FUNCTIONS === "1") {
