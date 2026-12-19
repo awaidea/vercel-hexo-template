@@ -274,26 +274,55 @@ await suite("serverless / 产物", () => {
     const out = await mkdtemp(join(tmpdir(), "nk-dist-"));
     try {
       await run(process.execPath, [join(ROOT, "scripts", "build-serverless.js")], { env: { ...process.env, NEKOLOG_OUTPUT_DIR: out }, timeout: 60000 });
-      for (const f of ["_nk/site.css", "_nk/site.js", "_nk/comments.js", "_nk/admin.css", "_nk/admin.js", "_nk/icons.svg", "cloud-functions/[[default]].js", "api/index.js", "package.json", "src/core/app.js", "src/entries/makers.js", "src/entries/vercel.js", "src/views/icons.js", "src/services/qexo.js", "edgeone.json"]) {
+      for (const f of ["_nk/site.css", "_nk/site.js", "_nk/comments.js", "_nk/admin.css", "_nk/admin.js", "_nk/icons.svg", "package.json", "edgeone.json"]) {
         ok(existsSync(join(out, f)), `缺少 ${f}`);
       }
+      // 官方模板布局：函数在项目根，静态输出里只有资源
+      ok(existsSync(join(out, "_nk")), "缺少静态目录");
+      for (const f of ["cloud-functions/[[default]].js", "cloud-functions/index.js"]) {
+        ok(existsSync(join(ROOT, f)), `仓库根缺少 ${f}`);
+      }
+      const files = await flatten(out);
+      // 关键：产物里不得有源码目录，否则"直接上传"会连源码一起静态暴露
+      ok(!files.some((f) => f.startsWith("src/")), "产物不应包含 src/");
+      ok(!files.some((f) => f.startsWith("cloud-functions/")), "默认产物不应内联函数（用 NEKOLOG_INLINE_FUNCTIONS=1 开启）");
+      ok(!files.some((f) => /\/(core|services|views|routes)\//.test(f)), "不应出现源码子目录");
+      const bundled = await readFile(join(ROOT, ".build-functions", "[[default]].js"), "utf8").catch(() => "");
+      has(bundled, "NekoLog cloud function bundle");
+      ok(bundled.length > 100000, `bundle 过小：${bundled.length}`);
+      ok(!/^import\s+"\.\//m.test(bundled), "bundle 内不应残留相对 import");
       const pkg = JSON.parse(await readFile(join(out, "package.json"), "utf8"));
       eq(pkg.type, "module");
       ok(!pkg.devDependencies, "不应携带 devDependencies");
       ok(pkg.dependencies.marked && pkg.dependencies["js-yaml"]);
-      const files = await flatten(out);
-      ok(files.length >= 40, `产物文件过少：${files.length}`);
+      ok(files.length >= 8, `产物文件过少：${files.length}`);
       ok(!files.some((f) => f.startsWith("node_modules/")), "默认不打包依赖树");
       ok(!files.some((f) => f.startsWith("tests/")), "不应把测试打进产物");
       ok(!files.some((f) => f.includes("data/nekolog")), "不应把数据库带进产物");
-      // 产物内入口的相对引用必须闭合（deps 由平台安装，故只静态校验导入路径）
-      for (const relEntry of ["cloud-functions/[[default]].js", "api/index.js"]) {
-        const text = await readFile(join(out, relEntry), "utf8");
-        const m = /from\s+"([^"]+)"/.exec(text);
-        ok(m, `${relEntry} 应通过相对路径引用实现`);
-        const target = resolve(dirname(join(out, relEntry)), m[1]);
-        ok(existsSync(target) || existsSync(`${target}.js`), `${relEntry} 的引用未闭合：${m[1]}`);
+      // bundle 后函数入口自包含：不应残留指向源码目录的相对 import
+      for (const relEntry of [".build-functions/[[default]].js", ".build-functions/index.js"]) {
+        const text = await readFile(join(out, relEntry), "utf8").catch(() => readFile(join(ROOT, relEntry), "utf8"));
+        const rel = [...text.matchAll(/from\s+"(\.[^"]+)"/g)].map((m) => m[1]);
+        eq(rel.filter((r) => !r.startsWith("node:")).join(","), "", "入口不应引用相对源码路径");
       }
+    } finally {
+      await rm(out, { recursive: true, force: true });
+    }
+  });
+
+  test("NEKOLOG_INLINE_FUNCTIONS=1 时产物内联单文件函数（直接上传模式）", async () => {
+    const out = await mkdtemp(join(tmpdir(), "nk-dist4-"));
+    try {
+      await run(process.execPath, [join(ROOT, "scripts", "build-serverless.js")], {
+        env: { ...process.env, NEKOLOG_OUTPUT_DIR: out, NEKOLOG_INLINE_FUNCTIONS: "1" },
+        timeout: 120000,
+      });
+      ok(existsSync(join(out, "cloud-functions", "[[default]].js")), "应内联函数入口");
+      ok(existsSync(join(out, "cloud-functions", "index.js")), "应内联根路径入口");
+      const files = await flatten(out);
+      ok(!files.some((f) => f.startsWith("cloud-functions/lib/") || f.startsWith("src/")), "内联模式也不得带源码");
+      const bundle = await readFile(join(out, "cloud-functions", "[[default]].js"), "utf8");
+      ok(bundle.length > 100000, "bundle 应自包含应用代码");
     } finally {
       await rm(out, { recursive: true, force: true });
     }

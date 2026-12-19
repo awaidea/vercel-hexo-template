@@ -665,3 +665,71 @@ suite("services / 缓存", () => {
     eq(await c.get("k"), 5);
   });
 });
+
+/* ================= 平台对象存储环境变量识别 ================= */
+suite("services / 云环境变量", () => {
+  test("Neon 注入的 AWS_* 系列可被识别", async () => {
+    const { detectObjectStorage } = await import("../src/services/cloud-env.js");
+    const r = detectObjectStorage({
+      AWS_ENDPOINT_URL_S3: "https://aws-neon-endpoint.s3.amazonaws.com",
+      AWS_ACCESS_KEY_ID: "AKIA1",
+      AWS_SECRET_ACCESS_KEY: "sk-1",
+      AWS_REGION: "us-east-2",
+      NEON_BUCKET_UPLOADS: "uploads",
+    });
+    eq(r.found, true, r.note);
+    eq(r.values.bucket, "uploads");
+    eq(r.values.key, "AKIA1");
+    has(r.note, "AWS_ACCESS_KEY_ID");
+  });
+
+  test("NEKOLOG_S3_* 显式配置优先于平台变量", async () => {
+    const { detectObjectStorage } = await import("../src/services/cloud-env.js");
+    const r = detectObjectStorage({
+      AWS_ACCESS_KEY_ID: "平台",
+      AWS_SECRET_ACCESS_KEY: "平台",
+      NEKOLOG_S3_BUCKET: "我的桶",
+      NEKOLOG_S3_KEY: "我的",
+      NEKOLOG_S3_SECRET: "我的密钥",
+      NEKOLOG_S3_ENDPOINT: "https://cos.ap-guangzhou.myqcloud.com",
+      NEKOLOG_S3_REGION: "ap-guangzhou",
+    });
+    eq(r.found, true);
+    eq(r.values.bucket, "我的桶");
+    eq(r.values.endpoint, "https://cos.ap-guangzhou.myqcloud.com");
+    eq(r.values.key, "我的");
+  });
+
+  test("只有半边配置时判为未配置（不拼出坏状态）", async () => {
+    const { detectObjectStorage } = await import("../src/services/cloud-env.js");
+    const a = detectObjectStorage({ AWS_ACCESS_KEY_ID: "x", AWS_SECRET_ACCESS_KEY: "y" });
+    eq(a.found, false);
+    has(a.missing.join(","), "bucket");
+    const b = detectObjectStorage({ NEKOLOG_S3_BUCKET: "only-bucket" });
+    eq(b.found, false);
+    has(b.missing.join(","), "key");
+    has(b.note, "neon deploy");
+    const c = detectObjectStorage({});
+    eq(c.found, false);
+  });
+
+  test("R2 端点会被标注，describe 给出不含密钥的摘要", async () => {
+    const { describeObjectStorage } = await import("../src/services/cloud-env.js");
+    const settings = { get: (k) => ({ "storage.bucket": "", "storage.public_base": "" })[k] ?? "" };
+    const d = describeObjectStorage(
+      {
+        R2_ENDPOINT: "https://acct.r2.cloudflarestorage.com",
+        R2_BUCKET: "img",
+        R2_ACCESS_KEY_ID: "AKIA-SUPER-SECRET-VALUE",
+        R2_SECRET_ACCESS_KEY: "sk-SUPER-SECRET-VALUE",
+      },
+      settings
+    );
+    eq(d.found, true);
+    has(d.note, "R2");
+    // 自检面板只应暴露"来源变量名"，绝不能带出密钥本身
+    notHas(JSON.stringify(d.sources), "SUPER-SECRET", "sources 只能记录变量名");
+    notHas(d.note, "sk-SUPER-SECRET", "note 不得含密钥");
+    eq(d.publicBase, "https://acct.r2.cloudflarestorage.com/img");
+  });
+});

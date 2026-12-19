@@ -1,13 +1,15 @@
-#!/usr/bin/env node
 // NekoLog / scripts / build-serverless.js
-// 组装 Vercel / EdgeOne Makers 的输出目录 dist/：
-//   dist/_nk/*            静态前端资源（平台侧优先命中，不进函数）
-//   dist/cloud-functions/ Makers 云函数入口（[[default]] 捕获全部动态路由）
-//   dist/api/             Vercel 的 Node 函数入口
-//   dist/src/             应用源码（函数入口以相对路径引用）
-//   dist/package.json     仅保留运行期依赖声明，平台据此安装 node_modules
-//   dist/CNAME            设置了 site.cname 时写出，便于边缘托管绑域
-// 注意：不做任何预渲染，SSR 由函数完成，因此主题、评论、后台都能即时生效。
+// 组装无服务器输出目录 dist/。两个平台的静态根语义不同，因此产物形态分开，
+// 且**绝不把应用源码放进静态根**（否则会被平台当成可下载/可列目录的静态文件）：
+//   --target=makers （默认，EdgeOne Makers）
+//     dist/_nk/**                     静态资源，边缘直出
+//     dist/cloud-functions/[[default]].js  捕获全部动态路由
+//     dist/cloud-functions/index.js        让 / 也进函数（否则静态根会返回目录清单）
+//     dist/cloud-functions/lib/**          应用源码（平台按"辅助模块"复制，不注册路由、不对外暴露）
+//     dist/package.json                运行期依赖
+//   --target=vercel
+//     dist/_nk/**                     静态资源；函数与源码由仓库根的 api/ + functions.includeFiles 提供
+//   --with-deps 会把 node_modules 一起放进产物，供"直接上传"模式使用。
 
 import { cp, mkdir, readFile, readdir, rm, writeFile, stat } from "node:fs/promises";
 import { existsSync } from "node:fs";
@@ -16,6 +18,12 @@ import { fileURLToPath } from "node:url";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const out = process.env.NEKOLOG_OUTPUT_DIR ? resolve(process.env.NEKOLOG_OUTPUT_DIR) : join(root, "dist");
+const target = (() => {
+  const i = process.argv.findIndex((a) => a === "--target" || a.startsWith("--target="));
+  if (i === -1) return "makers";
+  const a = process.argv[i];
+  return a.includes("=") ? a.split("=")[1] : process.argv[i + 1];
+})();
 
 const STATIC_ASSETS = ["site.css", "site.js", "comments.js", "admin.css", "admin.js", "icons.svg"];
 const SRC_DIRS = ["core", "services", "views", "routes", "entries"];
@@ -32,13 +40,10 @@ async function exists(p) {
 async function main() {
   await rm(out, { recursive: true, force: true });
   await mkdir(join(out, "_nk"), { recursive: true });
-  await mkdir(join(out, "cloud-functions"), { recursive: true });
-  await mkdir(join(out, "api"), { recursive: true });
-  await mkdir(join(out, "src"), { recursive: true });
-
   const missing = [];
+  let bundled = false;
 
-  // 1) 静态资源
+  // 1) 静态资源（两个平台都在静态根，边缘直出）
   for (const name of STATIC_ASSETS) {
     const from = join(root, "public", name);
     if (!(await exists(from))) {
@@ -48,43 +53,114 @@ async function main() {
     await cp(from, join(out, "_nk", name));
   }
 
-  // 2) 源码
-  for (const dir of SRC_DIRS) {
-    const from = join(root, "src", dir);
-    if (await exists(from)) await cp(from, join(out, "src", dir), { recursive: true });
-    else missing.push(`src/${dir}`);
+  if (target === "makers") {
+    // 2) Makers：把函数与其依赖 bundle 成**单个文件**。
+    //    函数目录放在仓库根（与官方模板一致），静态输出 dist 里只有 _nk/*，
+    //    这样源码与函数代码都不会出现在可被静态访问/列目录的位置。
+    const fns = process.env.NEKOLOG_FUNCTIONS_DIR ? resolve(process.env.NEKOLOG_FUNCTIONS_DIR) : join(root, ".build-functions");
+    await mkdir(fns, { recursive: true });
+    const pkg = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
+    const externals = [
+      ...Object.keys(pkg.dependencies || {}),
+      ...Object.keys(pkg.optionalDependencies || {}),
+      "node:sqlite",
+    ];
+    const entries = { "index.js": "cloud-functions/index.js", "[[default]].js": "cloud-functions/[[default]].js" };
+    try {
+      const esbuild = await import("esbuild");
+      for (const [file, entry] of Object.entries(entries)) {
+        const from = join(root, entry);
+        if (!(await exists(from))) {
+          missing.push(entry);
+          continue;
+        }
+        const r = await esbuild.build({
+          entryPoints: [from],
+          outfile: join(fns, file),
+          bundle: true,
+          format: "esm",
+          platform: "node",
+          target: "node22",
+          external: externals,
+          splitting: false,
+          sourcemap: false,
+          legalComments: "none",
+          logLevel: "error",
+          // 运行时动态 import 的驱动必须留在 node_modules，不能被打进 bundle
+          banner: { js: "/* NekoLog cloud function bundle */" },
+        });
+        if (r?.errors?.length) missing.push(`esbuild ${file}`);
+      }
+      bundled = true;
+    } catch (err) {
+      console.log(`  ⚠ esbuild 不可用（${String(err.message || err).slice(0, 60)}），退回拷贝源码目录`);
+    }
+    if (!bundled) {
+      await mkdir(join(fns, "lib"), { recursive: true });
+      for (const dir of SRC_DIRS) {
+        const from = join(root, "src", dir);
+        if (await exists(from)) await cp(from, join(fns, "lib", dir), { recursive: true });
+        else missing.push(`src/${dir}`);
+      }
+      const bridge = (file) =>
+        writeFile(
+          join(fns, file),
+          [
+            `// NekoLog / cloud-functions / ${file}`,
+            "// 由 scripts/build-serverless.js 生成：把动态请求交给同一套应用内核。",
+            'import { onRequest } from "./lib/entries/makers.js";',
+            "",
+            "export default onRequest;",
+            "export { onRequest };",
+            "",
+          ].join("\n"),
+          "utf8"
+        );
+      await bridge("[[default]].js");
+      await bridge("index.js");
+    }
+
+    await writeFile(
+      join(out, "package.json"),
+      JSON.stringify(
+        {
+          name: `${pkg.name}-makers`,
+          version: pkg.version,
+          private: true,
+          type: "module",
+          engines: pkg.engines,
+          dependencies: pkg.dependencies,
+          optionalDependencies: pkg.optionalDependencies,
+        },
+        null,
+        2
+      ) + "\n",
+      "utf8"
+    );
+    if (await exists(join(root, "edgeone.json"))) await cp(join(root, "edgeone.json"), join(out, "edgeone.json"));
+    // 默认按官方模板布局：函数在项目根 cloud-functions/，静态输出只含资源。
+    // 需要"直接上传整个产物目录"时设 NEKOLOG_INLINE_FUNCTIONS=1，把单文件 bundle 也放进静态输出。
+    if (process.env.NEKOLOG_INLINE_FUNCTIONS === "1") {
+      await mkdir(join(out, "cloud-functions"), { recursive: true });
+      for (const f of ["index.js", "[[default]].js"]) {
+        if (await exists(join(fns, f))) await cp(join(fns, f), join(out, "cloud-functions", f));
+      }
+    }
+  } else if (target === "vercel") {
+    // 3) Vercel：静态输出只有资源；函数由仓库根 api/ + functions.includeFiles 携带源码
+    const check = join(root, "api", "index.js");
+    if (!(await exists(check))) missing.push("api/index.js");
+  } else {
+    console.error(`未知 target: ${target}（可用 makers / vercel）`);
+    process.exit(2);
   }
 
-  // 3) 两个平台的入口
-  const makersEntry = join(root, "cloud-functions", "[[default]].js");
-  if (await exists(makersEntry)) await cp(makersEntry, join(out, "cloud-functions", "[[default]].js"));
-  else missing.push("cloud-functions/[[default]].js");
-
-  await writeFile(
-    join(out, "api", "index.js"),
-    '// NekoLog / Vercel 入口（Node 22 运行时）\nexport { default } from "../src/entries/vercel.js";\n',
-    "utf8"
-  );
-
-  // 4) package.json：只保留运行期依赖，避免把 devDependencies 装进函数
-  const pkg = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
-  const deployPkg = {
-    name: `${pkg.name}-serverless`,
-    version: pkg.version,
-    private: true,
-    type: "module",
-    engines: pkg.engines,
-    dependencies: pkg.dependencies,
-    optionalDependencies: pkg.optionalDependencies,
-  };
-  await writeFile(join(out, "package.json"), JSON.stringify(deployPkg, null, 2) + "\n", "utf8");
-
-  // 5) 可选：把依赖树一起打进产物，供「直接上传 / makers deploy ./dist」这类
-  //    不在平台侧执行 npm install 的场景使用
+  // 4) 可选：把运行期依赖打进产物，供"直接上传"场景
   const withDeps = process.argv.includes("--with-deps");
   let copiedDeps = false;
   if (withDeps) {
     const modules = join(root, "node_modules");
+    const pkg = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
     if (await exists(modules)) {
       const names = [...Object.keys(pkg.dependencies || {}), ...Object.keys(pkg.optionalDependencies || {})];
       await mkdir(join(out, "node_modules"), { recursive: true });
@@ -98,18 +174,33 @@ async function main() {
         }
       }
     } else {
-      missing.push("node_modules（先 npm install 再 --with-deps）");
+      missing.push("node_modules（先 npm install 再用 --with-deps）");
     }
   }
 
-  // 6) CNAME / edgeone.json 同步到产物根，便于「直接上传」模式
-  if (await exists(join(root, "edgeone.json"))) await cp(join(root, "edgeone.json"), join(out, "edgeone.json"));
-
   const files = await listFiles(out);
-  console.log(`NekoLog 服务器less 产物已就绪：${out}`);
-  console.log(`  文件 ${files.length} 个${copiedDeps ? "（含 node_modules）" : "（依赖交由平台按 package.json 安装）"}`);
+  console.log(`NekoLog 无服务器产物已就绪（target=${target}）：${out}`);
+  console.log(`  文件 ${files.length} 个${copiedDeps ? "（含 node_modules）" : "（依赖由平台按 package.json 安装）"}`);
   console.log(`  静态 /_nk/*：${STATIC_ASSETS.filter((n) => existsSync(join(out, "_nk", n))).join(", ")}`);
-  console.log("  入口：cloud-functions/[[default]].js（Makers） · api/index.js（Vercel）");
+  if (target === "makers") console.log(`  函数：cloud-functions/{index,[[default]]}.js${bundled ? "（已 bundle 为单文件，产物不含源码）" : "（含 lib 源码，建议改用 Git 仓库部署）"}`);
+  else console.log("  函数：仓库根 api/index.js（源码经 functions.includeFiles 打入）");
+
+  // 5) 自检：源码与凭证不得出现在静态根可访问位置
+  // 源码与凭证绝不应出现在产物里（node_modules 仅在 --with-deps 时才有，属预期）
+  const leaks = files.filter(
+    (f) =>
+      /^src\//.test(f) ||
+      /^api\/.+\.js$/.test(f) && target === "makers" ||
+      /^cloud-functions\/lib\//.test(f) ||
+      (/^cloud-functions\//.test(f) && !/^cloud-functions\/(index|\[\[default\]\])\.js$/.test(f)) ||
+      /(^|\/)(\.env|\.neon|\.testrun)(\/|$)/.test(f) ||
+      /(^|\/)config\.json$/.test(f) ||
+      /\/(core|services|views|routes)\/[\w-]+\.js$/.test(f)
+  );
+  if (leaks.length) {
+    console.log(`  ⚠ 静态根/产物中存在不该暴露的文件：${leaks.slice(0, 6).join(", ")}`);
+    process.exitCode = 1;
+  }
   if (missing.length) {
     console.log(`  ⚠ 缺失：${missing.join(", ")}`);
     process.exitCode = 1;

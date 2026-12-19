@@ -359,7 +359,10 @@ export function registerContent(app, base) {
   });
   app.router.post(`${base}/media/delete`, { auth: true, session: true }, async (c) => {
     csrf(c);
-    await app.storage.remove(String(c.body.id || ""));
+    const id = String(c.body.id || "");
+    const row = await app.store.media.findOne({ id });
+    await app.storage.remove(id);
+    if (row?.object_key) app.purgeMedia?.(row.object_key);
     c.json({ ok: true });
   });
 

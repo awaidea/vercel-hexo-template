@@ -266,6 +266,51 @@ suite("theme / M3 token 生成", () => {
   });
 });
 
+/* ---------------- 数据层：不可写环境的错误语义 ---------------- */
+suite("db / 失败可读性", () => {
+  test("目录不可写时报 db 相关错误而不是裸 EACCES", async () => {
+    const { mkdtemp, mkdir, chmod, rm } = await import("node:fs/promises");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const dir = await mkdtemp(join(tmpdir(), "nk-dbperm-"));
+    const ro = join(dir, "ro");
+    await mkdir(ro, { recursive: true });
+    await chmod(ro, 0o500);
+    const { createDb } = await import("../src/core/db.js");
+    let err = null;
+    try {
+      await createDb({ dialect: "sqlite", path: join(ro, "a.db") });
+    } catch (e) {
+      err = e;
+    }
+    await chmod(ro, 0o700);
+    await rm(dir, { recursive: true, force: true });
+    ok(err, "不可写目录应报错，而不是静默打开一个内存库");
+    ok([503, 500].includes(err.status), `status=${err.status}`);
+    has(String(err.code || ""), "db", `code=${err.code}`);
+    has(String(err.message), "SQLite");
+  });
+
+  test("normalizePgUrl 去掉 pg 不认识的 libpq 参数并保留其余", async () => {
+    const { normalizePgUrl, needsTls, dialectOf } = await import("../src/core/db.js");
+    const a = normalizePgUrl("postgresql://u:p@ep-x-pooler.c-10.us-east-2.aws.neon.tech/neondb?sslmode=require&channel_binding=require");
+    notHas(a.url, "sslmode");
+    notHas(a.url, "channel_binding");
+    eq(a.sslmode, "require");
+    ok(needsTls(a.url), "Neon 主机应自动判定需要 TLS");
+    const b = normalizePgUrl("postgres://u:p@127.0.0.1:5432/db");
+    eq(b.sslmode, "");
+    eq(needsTls(b.url), false);
+    const c = normalizePgUrl("postgres://u:p@h/db?sslmode=disable");
+    eq(c.sslmode, "", "显式 disable 不应被当成需要 TLS");
+    notHas(c.url, "sslmode");
+    eq(dialectOf("postgres://u:p@h/db"), "pg");
+    const d = normalizePgUrl("postgres://u:p@h/db?options=pool%3D1&application_name=x");
+    has(d.url, "options=pool%3D1");
+    has(d.url, "application_name=x");
+  });
+});
+
 /* ---------------- 数据层：SQL 方言翻译（纯函数，无需真实数据库） ---------------- */
 suite("db / SQL 方言", () => {
   test("identify dialect from url", () => {

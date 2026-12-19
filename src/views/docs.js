@@ -27,31 +27,35 @@ vercel --prod
 
 ## 部署到 EdgeOne Makers
 
-Makers 的 Node 云函数是「文件即路由」：仓库根目录的 \`cloud-functions/[[default]].js\` 捕获所有未命中静态资源的路径（含 \`/\`、\`/post/x/\`、\`/api/v1/*\`、\`/admin/*\`），返回标准 \`Response\`。平台规则：**静态资源优先级高于函数路由**，因此 \`dist/_nk/*\` 由边缘直出，函数只处理动态部分 —— 这正是「前后端一起上线」想要的形态。
+Makers 的 Node 云函数是「文件即路由」：项目根目录的 \`cloud-functions/[[default]].js\` 捕获所有未命中静态资源的路径（含 \`/post/x/\`、\`/api/v1/*\`、\`/admin/*\`），返回标准 \`Response\`；\`cloud-functions/index.js\` 负责根路径。平台规则是**静态资源优先于函数路由**，所以 \`/_nk/*\` 由边缘直出、不进函数 —— 这正是「前后端一起上线」想要的分工。
 
 \`\`\`bash
-npx --yes edgeone@latest makers deploy                  # 已登录
-npx --yes edgeone@latest makers deploy --anonymous      # 匿名预览，60 分钟内 makers claim 认领
+npm run build:serverless            # 产物 dist/ 只含 _nk 静态资源
+npx --yes edgeone@latest makers deploy
+npx --yes edgeone@latest makers deploy --anonymous   # 匿名预览，60 分钟内 makers claim 认领
 \`\`\`
 
-\`edgeone.json\`（已通过官方 CLI 的 \`edgeone validate\`，输出 \`none error in configuration file\`）关键项：
+必须给项目配置环境变量（\`makers env set\` 需要平台 token，因此只能由你在登录态下执行）：
 
-| 字段 | 值 | 说明 |
-| --- | --- | --- |
-| \`installCommand\` | \`npm install --omit=dev\` | 平台侧安装 |
-| \`buildCommand\` | \`npm run build:serverless\` | 组装 dist |
-| \`outputDirectory\` | \`dist\` | 静态 + 函数 + src |
-| \`nodeVersion\` | \`22.21.0\` 之一 | 必须用平台推荐版本，否则可能构建失败 |
-| \`cloudFunctions.regions\` | mainland / overseas 各一个地域数组 | 新版字段，旧的 \`mainlandRegions\` 已弃用 |
-| \`cloudFunctions.maxDuration\` | 30 | SSR + 数据库首查余量 |
-| \`cloudFunctions.externalNodeModules\` | marked、js-yaml、pg、mysql2、@libsql/client、@aws-sdk/client-s3、ioredis | 我们大量使用运行时 \`await import()\`，这些包必须外置，否则打包后找不到 |
-| \`headers\` | \`/_nk/*\` 长缓存 + \`nosniff\` | 命中静态优先，不进函数 |
+| 变量 | 说明 |
+| --- | --- |
+| \`NEKOLOG_DB_URL\` | Neon / PostgreSQL / TiDB / Turso 连接串。**不填就报 503 并给出提示**，不会退回 SQLite 悄悄丢数据 |
+| \`NEKOLOG_SECRET\` | 会话与 CSRF 签名密钥；留空则由应用首次启动时生成并写进数据库 |
+| \`NEKOLOG_DATA\` | 只读文件系统上指向 \`/tmp\`；生产请直接把媒体放对象存储 |
+| \`NEKOLOG_MAX_BODY\` | 请求体上限，配合平台限制设置 |
 
-入口桥接在 \`src/entries/makers.js\`：把平台的 \`context.request\` 还原成 Node 风格的 \`(req, res)\`，交给与应用主体相同的 \`dispatch\`，再把响应还原成 \`Response\`（含多值 \`Set-Cookie\`、二进制主体、HEAD 空BODY）。平台只在 \`context.env\` 提供的项目变量会被并入 \`process.env\`；\`context.clientIp\` 会写进 \`x-forwarded-for\`，否则限流会把所有访客算成同一个 IP。这些都在 \`tests/06-serverless.test.js\` 里用平台规定的调用形状直接验证，不需要真实部署。
+\`edgeone.json\` 要点（已用官方 CLI 校验通过）：\`installCommand: "npm install"\`（**不能加 \`--omit=dev\`**：构建期需要 esbuild）、\`buildCommand: "npm run build:serverless"\`、\`outputDirectory: "dist"\`、\`nodeVersion: "22.21.1"\`、新版字段 \`cloudFunctions.regions.{mainland,overseas}\` 与 \`maxDuration\`、以及把动态加载的驱动列入 \`externalNodeModules\`。
 
-另外 \`src/entries/edgeone.js\` 保留了腾讯云 SCF / API 网关的事件形态（\`(event, context) -> {statusCode, headers, body, isBase64Encoded}\`）与 \`fetch(request)\` 形态，用于 Makers 之外的腾讯系部署。
+入口桥接在 \`src/entries/makers.js\`：把 \`context.request\` 还原成 Node 的 \`(req, res)\` 交给 \`dispatch\`，再组装回 \`Response\`；\`context.clientIp\` 写入 \`x-forwarded-for\`（否则限流会把所有访客算成一个 IP），\`context.env\` 补空值并入 \`process.env\`；多值 \`Set-Cookie\`、二进制响应、HEAD 都处理过。\`tests/06-serverless.test.js\` 用平台规定的调用形状验证这些行为，不需要真实部署。
 
-媒体与上传：Makers 函数同样没有可持久化的盘，请把 \`storage.driver\` 设为 \`s3\`，端点填 R2 / COS 兼容 S3 接口，并设置 \`storage.public_base\` 走 CDN。
+两个实测注意点：
+
+1. **函数源码不要放进静态输出**。早期版本把 \`src/\` 拷进 \`dist/\`，匿名预览的静态根直接把这些文件列成可访问清单（源码泄露）。现在 \`build:serverless\` 用 esbuild 把函数打成一个自包含 bundle 放在项目根的 \`cloud-functions/\`，\`dist/\` 只剩 \`_nk/*\`；测试里有断言守住这一点（产物中不得出现 \`src/\`、\`cloud-functions/lib/\`、\`.env\`）。若你走「直接上传整个产物目录」，可用 \`NEKOLOG_INLINE_FUNCTIONS=1\` 把单文件 bundle 一并放进 \`dist/\`。
+2. **匿名预览站的根路径会先命中平台的静态目录清单**（因为没有 \`index.html\`）。认领到自己的项目、并用 Git 仓库方式部署后即恢复正常；需要纯静态根时也可用 \`npm run export\` 生成含 \`index.html\` 的整站快照。
+
+媒体上传同样不能依赖本地盘：把 \`storage.driver\` 设为 \`s3\`，端点填 R2 / COS / OSS 等 S3 兼容地址，并设置 \`storage.public_base\` 走 CDN。
+
+若平台已经注入了对象存储环境变量（Neon 的 \`neon deploy\` 会给出 \`AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY / AWS_ENDPOINT_URL_S3 / NEON_BUCKET_*\`，Cloudflare R2 常用 \`R2_*\`），应用会自动识别，后台「集成 → 连接自检」会显示来源变量名（只显示名字，不回显密钥）。此时媒体地址统一走 \`/uploads/<key>\` 由**服务端代理回源**：私有桶不需要公开读策略，浏览器也接触不到凭证与桶地址；删除文件时代理缓存会立即失效。需要走 CDN 时再填 \`storage.public_base\` 覆盖。
 
 ## 静态导出（WindRelease 式：边缘静态 + 远端后端）
 
@@ -89,13 +93,13 @@ npm i && npm run dev      # http://localhost:3000
 ## 备份与迁移
 
 后台 → 工具 → 导出：全量 JSON（含设置、文章、评论、媒体索引）与 Hexo 兼容的 Markdown 打包。
-数据库自身迁移只需换 \`NEKOLOG_DB_URL\` 再执行 \`/setup?step=2\` 测试连接，表结构会自动创建（当前 schema v1）。`,
+数据库自身迁移只需换 \`NEKOLOG_DB_URL\` 再执行 \`/setup?step=2\` 测试连接，表结构会自动创建（当前 schema v1）。\`,
   },
   {
     id: "data",
     title: "数据库与存储",
     icon: "storage",
-    md: `## 支持的方言（推荐顺序：Neon/PostgreSQL → TiDB/MySQL → libSQL → SQLite）
+    md: \`## 支持的方言（推荐顺序：Neon/PostgreSQL → TiDB/MySQL → libSQL → SQLite）
 
 | 方言 | 驱动 | 连接串示例 | 说明 |
 |---|---|---|---|

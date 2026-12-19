@@ -367,10 +367,15 @@ async function health(app) {
   }
   const st = await app.storage.stats();
   const cache = await app.cache.info();
+  const { describeObjectStorage } = await import("../services/cloud-env.js");
+  const oss = describeObjectStorage(process.env, app.settings);
   const cap = app.captcha.config();
   return {
     db: { ok: dbOk, detail: dbDetail },
-    storage: st.error ? { ok: false, detail: `${st.driver}：${st.error}` } : { ok: true, detail: st.driver === "s3" ? `s3 · ${st.bucket}` : `local · ${st.writable ? "可写" : "只读"}` },
+    storage: st.error
+      ? { ok: false, detail: `${st.driver}：${st.error}` }
+      : { ok: true, detail: st.driver === "s3" ? `s3 · ${st.bucket || oss.values.bucket || "?"}` : `local · ${st.writable ? "可写" : "只读"}` },
+    oss: { found: oss.found, note: oss.note },
     cache: { ok: cache.driver === "redis", detail: cache.driver === "redis" ? "redis 已连接" : "进程内内存缓存" },
     captcha: {
       ok: cap.provider !== "off",

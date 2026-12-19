@@ -4,12 +4,20 @@
 
 import { registry, setCurrentFile } from "./harness.js";
 
+// 测试必须与开发者本机/CI 的环境隔离：把指向外部数据库的变量快照后清掉，
+// 只有 07-live 会显式使用快照里的连接串。
+const DB_ENVS = ["NEKOLOG_DB_URL", "NEKOLOG_DB_DIALECT", "NEKOLOG_DB_TOKEN", "NEKOLOG_SECRET", "DATABASE_URL", "POSTGRES_URL", "PRISMA_DATABASE_URL", "SUPABASE_DB_URL", "TIDB_URL", "MYSQL_URL", "TURSO_DATABASE_URL", "TURSO_AUTH_TOKEN", "VERCEL", "EDGEONE_RUNTIME"];
+globalThis.__NEKOLOG_LIVE_URL__ = String(process.env.NEKOLOG_DB_URL || "").trim();
+globalThis.__NEKOLOG_LIVE_DIALECT__ = String(process.env.NEKOLOG_DB_DIALECT || "").trim();
+for (const k of DB_ENVS) delete process.env[k];
+
 await import("./01-core.test.js");
 await import("./02-services.test.js");
 await import("./03-http.test.js");
 await import("./04-deploy.test.js");
 await import("./05-qexo.test.js");
 await import("./06-serverless.test.js");
+await import("./07-live.test.js");
 
 const arg = Object.fromEntries(process.argv.slice(2).map((a) => [a.replace(/^--/, "").split("=")[0], a.split("=")[1] === false ? true : a.split("=")[1]]));
 const cases = registry.filter((t) => !t.skip && (!arg.filter || t.name.includes(arg.filter)) && (!arg.only || t.file === arg.only));

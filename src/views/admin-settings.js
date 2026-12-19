@@ -105,6 +105,7 @@ export function integrationsPanel({ app, values, health }) {
     <ul class="kv">
       <li>数据库<span class="${health.db.ok ? "pass" : "fail"}">${health.db.ok ? "✓" : "✕"} ${esc(health.db.detail)}</span></li>
       <li>对象存储<span class="${health.storage.ok ? "pass" : "fail"}">${health.storage.ok ? "✓" : "—"} ${esc(health.storage.detail)}</span></li>
+      <li>环境变量<span class="${health.oss?.found ? "pass" : ""}">${esc(health.oss?.note || "未检测")}</span></li>
       <li>缓存<span class="${health.cache.ok ? "pass" : ""}">${esc(health.cache.detail)}</span></li>
       <li>人机验证<span>${esc(health.captcha.detail)}</span></li>
       <li>反垃圾<span>${esc(health.spam.detail)}</span></li>

@@ -64,13 +64,30 @@ export function registerAssets(app) {
     c.res.end(buf);
   });
 
+  // 媒体回源：本地驱动读磁盘，S3/私有桶由服务端取对象后转发（浏览器接触不到凭证与桶地址）
+  const MEM = app.mediaCache || new Map();
+  app.mediaCache = MEM;
+  app.purgeMedia = (key) => {
+    for (const k of [...MEM.keys()]) if (k.endsWith(`:${String(key || "").replace(/^\/+/, "")}`)) MEM.delete(k);
+  };
   app.router.get("/uploads/:path*", async (c) => {
-    const buf = await app.storage.readLocal(c.params.path || "");
-    if (!buf) return c.html(app.renderError(404, "文件不存在", c), 404);
-    const ext = extname(c.params.path).toLowerCase();
+    const key = c.params.path || "";
+    const cacheKey = `${app.storage.driver}:${key}`;
+    let obj = MEM.get(cacheKey);
+    if (!obj) {
+      obj = await app.storage.fetchObject(key);
+      if (obj && MEM.size < 40) MEM.set(cacheKey, obj);
+    }
+    if (!obj) return c.html(app.renderError(404, "文件不存在", c), 404);
+    const ext = extname(key).toLowerCase();
     c.handled = true;
-    c.res.writeHead(200, { "content-type": MIME[ext] || "application/octet-stream", "content-length": buf.length, "cache-control": "public, max-age=31536000, immutable" });
-    c.res.end(buf);
+    c.res.writeHead(200, {
+      "content-type": obj.mime || MIME[ext] || "application/octet-stream",
+      "content-length": obj.buffer.length,
+      "cache-control": obj.cache || "public, max-age=86400",
+      "x-content-type-options": "nosniff",
+    });
+    c.res.end(obj.buffer);
   });
 
   app.router.get("/favicon.ico", async (c) => {

@@ -4,6 +4,8 @@
 # 用法：scripts/dev-server.sh start && scripts/smoke.sh [base-url] [hexo-posts-dir]
 set -u
 B="${1:-http://127.0.0.1:${PORT:-3000}}"
+# 演示口令可用环境变量覆盖（NEKOLOG_ADMIN_PASSWORD）；不要把生产密码写进脚本或提交进仓库
+ADMIN_PW="${NEKOLOG_ADMIN_PASSWORD:-NekoLog2026!}"
 POSTS="${2:-}"
 mkdir -p "$(dirname "$0")/../.testrun"
 J="$(cd "$(dirname "$0")/.." && pwd)/.testrun/cookies.txt"
@@ -18,9 +20,9 @@ if [ -n "$T" ]; then
   P /setup -d "token=$T" -d action=next > /dev/null
   P /setup -d "token=$T" -d action=save -d dialect=sqlite -d "url=$(pwd)/.testrun/data/nekolog.db" > /dev/null
   P /setup/site -d "token=$T" -d "site.title=NekoLog 演示站" -d "site.url=$B" -d "site.timezone=8" > /dev/null
-  row "安装向导" "$(P /setup/admin -d "token=$T" -d username=admin -d "display_name=站长" -d "email=admin@nekolog.test" -d "password=NekoLog2026!" -d "password2=NekoLog2026!")"
+  row "安装向导" "$(P /setup/admin -d "token=$T" -d username=admin -d "display_name=站长" -d "email=admin@nekolog.test" -d "password=$ADMIN_PW" -d "password2=$ADMIN_PW")"
 else
-  row "登录（站点已安装）" "$(P /admin/login -d username=admin -d "password=NekoLog2026!")"
+  row "登录（站点已安装）" "$(P /admin/login -d username=admin -d "password=$ADMIN_PW")"
 fi
 curl -s -m 8 -b "$J" -c "$J" "$B/admin" -o /dev/null
 CSRF=$(curl -s -m 8 -b "$J" -c "$J" "$B/admin" | grep -o 'csrf":"[^"]*' | head -1 | sed 's/csrf":"//')

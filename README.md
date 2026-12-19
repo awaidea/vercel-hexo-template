@@ -55,6 +55,9 @@ npx vercel link && npx vercel --prod
 # EdgeOne Makers（已登录）
 npx --yes edgeone@latest makers deploy
 
+# Makers 项目环境变量（需平台 token，登录态下执行）
+npx --yes edgeone@latest makers env set NEKOLOG_DB_URL="<neon 连接串>" NEKOLOG_SECRET="<随机串>"
+
 # EdgeOne Makers 匿名预览（无需账号，60 分钟内 makers claim 认领）
 npm run deploy:edgeone:anon
 ```
@@ -64,11 +67,13 @@ npm run deploy:edgeone:anon
 | 平台 | 入口 | 路由约定 |
 | --- | --- | --- |
 | Vercel | `api/index.js` → `src/entries/vercel.js` | `rewrites` 负向匹配 `/_nk/`，静态直出 |
-| EdgeOne Makers | `cloud-functions/[[default]].js` → `src/entries/makers.js` | 文件即路由 + `onRequest(context) → Response`；静态资源天然优先于函数 |
+| EdgeOne Makers | `cloud-functions/{index,[[default]]}.js` → `src/entries/makers.js` | 文件即路由 + `onRequest(context) → Response`；静态资源天然优先于函数；`dist/` 只输出静态资源，函数由 esbuild 预打包成单文件以免源码被静态暴露 |
 | 容器 / 裸机 | `server.js` | `node server.js` |
 | 静态托管 + 远端后端 | `npm run export` | WindRelease 式：内容在边缘，`site.api_base` 指向后端 |
 
 Makers 侧的 `edgeone.json` 使用新版字段（`cloudFunctions.regions` / `maxDuration` / `externalNodeModules`），已通过官方 CLI 的 `edgeone validate`（`none error in configuration file`）。因为大量使用运行时 `await import()`，`marked`、`js-yaml`、`pg`、`mysql2`、`@libsql/client`、`@aws-sdk/client-s3`、`ioredis` 必须留在 `externalNodeModules`，否则打包后运行时找不到。
+
+平台桥接（真实部署已验证：函数在 Makers 上运行、静态资源边缘直出且命中 `cache-control: immutable`）。
 
 平台桥接（`context.request` ↔ Node `req/res`、多值 `Set-Cookie`、`context.env` 并入 `process.env`、`context.clientIp` 写入 `x-forwarded-for` 以保证限流按真实访客计数）由 `tests/06-serverless.test.js` 按平台规定的调用形状直接验证，无需真实部署即可回归。
 
@@ -164,4 +169,5 @@ migrations/               `npm run db:sql` 导出的各方言建表 SQL
 - 前端未做水合框架（无 React/Vue），因此超复杂交互组件需通过「自定义 JS」或外部系统接入。
 - 代码高亮是内置的轻量近似（关键字/字符串/注释），非完整语法树；不做服务端渲染缓存之外的静态化输出。
 - 主题当前内置一套 M3 Expressive（形状尺度取 M3 原值一半），未做第三方主题装载机制。
+- Makers 匿名预览（无账号 token 时）静态根没有 index.html，会被平台列成文件清单占掉 `/`；改用 Git 仓库部署并配置项目环境变量后正常，纯静态场景可用 `npm run export`
 - 未提供 Cloudflare Workers（isolates）运行时移植：核心依赖 `node:crypto` 的同步接口、`node:sqlite` 与 `node:fs`。要上 Workers 需把签名/口令散列改为 WebCrypto 异步、数据库换 D1、媒体换 R2 绑定；当前 Workers 场景建议按静态导出形态把内容放边缘、后端放 Vercel / EdgeOne。

@@ -6,10 +6,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createApp } from "../../src/core/app.js";
 
+// 这些变量会把应用指向外部数据库，测试期间必须屏蔽，否则用例会互相/对真实库串数据
+const DB_ENVS = ["NEKOLOG_DB_URL", "NEKOLOG_DB_DIALECT", "NEKOLOG_DB_TOKEN", "DATABASE_URL", "POSTGRES_URL", "PRISMA_DATABASE_URL", "SUPABASE_DB_URL", "TIDB_URL", "MYSQL_URL", "TURSO_DATABASE_URL", "TURSO_AUTH_TOKEN", "VERCEL", "AWS_LAMBDA_FUNCTION_VERSION"];
+
 export async function makeApp(tag = "t") {
   const dir = await mkdtemp(join(tmpdir(), `nk-${tag}-`));
   // 每个实例拥有独立的数据目录与配置文件，避免污染仓库或互相串数据
   const saved = { data: process.env.NEKOLOG_DATA, cfg: process.env.NEKOLOG_CONFIG };
+  for (const k of DB_ENVS) {
+    saved[k] = process.env[k];
+    delete process.env[k];
+  }
   process.env.NEKOLOG_DATA = join(dir, "data");
   process.env.NEKOLOG_CONFIG = join(dir, "nkc.json");
   const app = await createApp({ db: { dialect: "sqlite", path: join(dir, "data", "nekolog.db") } });
@@ -26,8 +33,10 @@ export async function dispose(app) {
     /* 忽略 */
   }
   if (app._restoreEnv) {
-    process.env.NEKOLOG_DATA = app._restoreEnv.data ?? "";
-    process.env.NEKOLOG_CONFIG = app._restoreEnv.cfg ?? "";
+    for (const [k, v] of Object.entries(app._restoreEnv)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
   }
   if (app._tmpDir) await rm(app._tmpDir, { recursive: true, force: true }).catch(() => {});
 }

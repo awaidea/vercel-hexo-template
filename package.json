@@ -13,7 +13,7 @@
     "start": "node server.js",
     "test": "node tests/run.js",
     "test:verbose": "node tests/run.js --verbose",
-    "build": "npm run icons && echo NekoLog 无需打包步骤（零构建 ESM）",
+    "build": "npm run icons && npm run build:serverless",
     "export": "node scripts/export-static.js",
     "db:migrate": "node scripts/migrate.js",
     "db:sql": "node scripts/migrate.js sql",
@@ -21,9 +21,12 @@
     "deploy:edgeone": "npx --yes edgeone@latest makers deploy",
     "icons": "node scripts/build-icons.js",
     "build:serverless": "node scripts/build-serverless.js",
-    "deploy:edgeone:anon": "npx --yes edgeone@latest makers deploy --anonymous --skip-ai-gateway-sync --json"
+    "deploy:edgeone:anon": "npx --yes edgeone@latest makers deploy --anonymous --skip-ai-gateway-sync --json",
+    "build:serverless:vercel": "node scripts/build-serverless.js --target=vercel"
   },
   "dependencies": {
+    "@neon/config": "^1.18.1",
+    "@neon/env": "^2.1.30",
     "js-yaml": "^4.1.0",
     "marked": "^12.0.2"
   },
@@ -33,5 +36,8 @@
     "ioredis": "^5.4.1",
     "mysql2": "^3.11.3",
     "pg": "^8.13.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0"
   }
 }

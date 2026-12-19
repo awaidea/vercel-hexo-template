@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, extname, join, resolve } from "node:path";
 import { guessMime, iso, sanitizeFilename, uid } from "../core/util.js";
+import { detectObjectStorage } from "./cloud-env.js";
 
 const IMAGE = new Set(["png", "jpg", "jpeg", "webp", "gif", "avif", "svg", "ico"]);
 const DOC = new Set(["pdf", "txt", "md", "json", "csv", "zip", "mp3", "mp4", "webm"]);
@@ -22,12 +23,27 @@ export class Storage {
   get driver() {
     return String(this.s.get("storage.driver") || "local");
   }
+  /** 设置项优先，缺省时用平台注入的对象存储环境变量 */
+  conf(field) {
+    const manual = String(this.s.get(`storage.${field}`) || "").trim();
+    if (manual) return manual;
+    if (field === "max_mb" || field === "image_quality") return manual;
+    const detected = detectObjectStorage(process.env);
+    const map = { endpoint: "endpoint", bucket: "bucket", key: "key", secret: "secret", region: "region", public_base: "" };
+    const key = map[field];
+    return key ? String(detected.values[key] || "").trim() : manual;
+  }
+
+  get envHints() {
+    return detectObjectStorage(process.env);
+  }
+
   get publicBase() {
-    const custom = String(this.s.get("storage.public_base") || "").replace(/\/+$/, "");
+    const custom = String(this.conf("public_base") || "").replace(/\/+$/, "");
     if (custom) return custom;
     if (this.driver === "s3") {
-      const endpoint = String(this.s.get("storage.endpoint") || "").replace(/\/+$/, "");
-      const bucket = this.s.get("storage.bucket");
+      const endpoint = String(this.conf("endpoint") || "").replace(/\/+$/, "");
+      const bucket = this.conf("bucket");
       if (endpoint) return `${endpoint}/${bucket}`;
       return `https://${bucket}.s3.amazonaws.com`;
     }
@@ -58,9 +74,9 @@ export class Storage {
   }
 
   async #client() {
-    const bucket = String(this.s.get("storage.bucket") || "").trim();
-    const key = String(this.s.get("storage.key") || "").trim();
-    const secret = String(this.s.get("storage.secret") || "").trim();
+    const bucket = String(this.conf("bucket") || "").trim();
+    const key = String(this.conf("key") || "").trim();
+    const secret = String(this.conf("secret") || "").trim();
     if (!bucket || !key || !secret) return { error: "缺少 bucket / access key / secret key" };
     let mod;
     try {
@@ -71,13 +87,20 @@ export class Storage {
     if (!this._s3) {
       const endpoint = String(this.s.get("storage.endpoint") || "").trim();
       this._s3 = new mod.S3Client({
-        region: this.s.get("storage.region") || "auto",
+        region: this.conf("region") || "auto",
         endpoint: endpoint || undefined,
         forcePathStyle: Boolean(endpoint) && !/amazonaws\.com/.test(endpoint),
         credentials: { accessKeyId: key, secretAccessKey: secret },
       });
     }
-    return { Client: this._s3, mod, HeadBucketCommand: mod.HeadBucketCommand, PutObjectCommand: mod.PutObjectCommand, DeleteObjectCommand: mod.DeleteObjectCommand, GetObjectCommand: mod.GetObjectCommand };
+    return {
+      Client: this._s3,
+      mod,
+      HeadBucketCommand: mod.HeadBucketCommand,
+      PutObjectCommand: mod.PutObjectCommand,
+      DeleteObjectCommand: mod.DeleteObjectCommand,
+      GetObjectCommand: mod.GetObjectCommand,
+    };
   }
 
   /**
@@ -121,19 +144,23 @@ export class Storage {
       }
       await r.Client.send(
         new r.PutObjectCommand({
-          Bucket: this.s.get("storage.bucket"),
+          Bucket: this.conf("bucket"),
           Key: key,
           Body: file.data,
           ContentType: mime,
           CacheControl: "public, max-age=31536000, immutable",
         })
       );
-      url = `${this.publicBase}/${key}`;
+      // 私有桶不拼公网地址：交给 /uploads/<key> 由服务端签名回源，浏览器永远看不到凭证
+      url = `${String(this.s.get("media.proxy_prefix") || "/uploads/").replace(/\/+$/, "")}/${key}`;
+      this.lastSigned = null;
     } else {
       const target = join(this.baseDir, key);
       await mkdir(dirname(target), { recursive: true });
       await writeFile(target, file.data);
-      url = `${this.publicBase}/${key}`;
+      // 私有桶不拼公网地址：交给 /uploads/<key> 由服务端签名回源，浏览器永远看不到凭证
+      url = `${String(this.s.get("media.proxy_prefix") || "/uploads/").replace(/\/+$/, "")}/${key}`;
+      this.lastSigned = null;
     }
 
     const id = uid(14);
@@ -168,6 +195,31 @@ export class Storage {
     }
     await this.store.media.remove(row.id);
     return true;
+  }
+
+  /**
+   * 回源一个对象：S3 走 SDK 取流，local 走磁盘。
+   * 用于 /uploads/* 代理 —— 私有桶无需公开读策略，也不需要把签名 URL 暴露给浏览器。
+   */
+  async fetchObject(key) {
+    const clean = String(key || "").replace(/^\/+/, "");
+    if (!clean || clean.includes("..")) return null;
+    if (this.driver === "s3") {
+      const r = await this.#client();
+      if (r.error) return null;
+      try {
+        const out = await r.Client.send(new r.GetObjectCommand({ Bucket: this.conf("bucket"), Key: clean }));
+        const chunks = [];
+        for await (const ch of out.Body) chunks.push(Buffer.isBuffer(ch) ? ch : Buffer.from(ch));
+        const buf = Buffer.concat(chunks);
+        return { buffer: buf, mime: out.ContentType || "", cache: (out.CacheControl || "public, max-age=86400").slice(0, 128) };
+      } catch {
+        return null;
+      }
+    }
+    const buf = await this.readLocal(clean);
+    if (!buf) return null;
+    return { buffer: buf, mime: "", cache: "public, max-age=31536000, immutable" };
   }
 
   /** 读取本地上传文件（用于 /uploads/* 静态回源） */

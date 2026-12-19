@@ -25,10 +25,15 @@ case "${1:-start}" in
   start)
     [ -f "$PID" ] && kill "$(cat "$PID")" 2>/dev/null
     sleep 1
-    rm -rf "$RUN/data" "$RUN/config.json"
+    [ "${NEKOLOG_NEON:-0}" = "1" ] || rm -rf "$RUN/data" "$RUN/config.json"
     cd "$ROOT" || exit 1
-    PORT="$PORT" NEKOLOG_DATA="$RUN/data" NEKOLOG_CONFIG="$RUN/config.json" \
-      NEKOLOG_DB_URL="$RUN/data/nekolog.db" NEKOLOG_DB_DIALECT=sqlite \
+    if [ "${NEKOLOG_NEON:-0}" = "1" ] && [ -f "$ROOT/.env.local" ]; then
+      set -a; . "$ROOT/.env.local"; set +a
+      echo "使用 .env.local 的数据库（$(node -e "const m=/@([^:/]+)/.exec(process.env.NEKOLOG_DB_URL||'');console.log(m?m[1].split('.')[0]:'?')")…）"
+    else
+      export NEKOLOG_DB_URL="$RUN/data/nekolog.db" NEKOLOG_DB_DIALECT=sqlite
+    fi
+    PORT="$PORT" NEKOLOG_DATA="${NEKOLOG_DATA:-$RUN/data}" NEKOLOG_CONFIG="$RUN/config.json" \
       setsid node --no-warnings ./server.js > "$RUN/server.log" 2>&1 < /dev/null &
     echo $! > "$PID"
     sleep 2

@@ -749,6 +749,39 @@ suite("http / 媒体", () => {
     }
   });
 
+  test("对象存储模式由服务端代理回源，删除后缓存即时失效", async () => {
+    const { app, cli } = await installed("media-s3");
+    try {
+      // 模拟 S3 驱动：不触达真实桶，只验证代理层契约
+      await app.settings.set("storage.driver", "s3");
+      const calls = [];
+      app.storage.fetchObject = async (key) => {
+        calls.push(key);
+        if (String(key).includes("gone")) return null;
+        if (key.includes("..")) return null;
+        return { buffer: Buffer.from("obj:" + String(key)), mime: "image/png", cache: "private, max-age=60" };
+      };
+      const r = await cli.get("/uploads/2026/01/a.png");
+      eq(r.status, 200);
+      eq(r.headers["content-type"], "image/png");
+      eq(r.headers["cache-control"], "private, max-age=60");
+      eq(r.text, "obj:2026/01/a.png");
+      eq(calls.length, 1, "首次应回源");
+      await cli.get("/uploads/2026/01/a.png");
+      eq(calls.length, 1, "第二次应命中缓存");
+
+      app.purgeMedia("2026/01/a.png");
+      await cli.get("/uploads/2026/01/a.png");
+      eq(calls.length, 2, "purge 后必须重新回源");
+
+      eq((await cli.get("/uploads/gone.png")).status, 404);
+      eq((await cli.get("/uploads/..%2f..%2fetc%2fpasswd")).status, 404);
+      eq((await cli.get("/uploads/%2e%2e/%2e%2e/etc/passwd")).status, 404);
+    } finally {
+      await dispose(app);
+    }
+  });
+
   test("路径穿越：/uploads/../../etc/passwd 与 /_nk/../package.json", async () => {
     const { app, cli } = await installed("media3");
     try {

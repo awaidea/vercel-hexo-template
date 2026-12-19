@@ -74,11 +74,30 @@ export async function createDb(cfg = {}) {
 
 async function loadDriver(dialect, cfg) {
   if (dialect === "sqlite") {
-    const { DatabaseSync } = await import("node:sqlite");
+    let mod;
+    try {
+      mod = await import("node:sqlite");
+    } catch (err) {
+      // Vercel / Makers 等无 SQLite 内建模块、且磁盘只读：必须说人话并指向正确配置
+      const e = dbError(
+        "当前运行时没有 node:sqlite（或数据库文件不可写）。请在平台环境变量中配置 NEKOLOG_DB_URL，" +
+          "填 Neon(PostgreSQL) / TiDB(MySQL) / Turso(libSQL) 连接串，或让应用运行在有可写磁盘的 Node ≥ 22 环境。" +
+          `底层错误：${String(err.message || err).slice(0, 90)}`,
+        503,
+        "db_not_configured"
+      );
+      throw e;
+    }
+    const { DatabaseSync } = mod;
     const file = cfg.path || cfg.url || "./data/nekolog.db";
     await ensureDir(file);
-    const handle = new DatabaseSync(file);
-    return { kind: "sqlite", handle };
+    try {
+      const handle = new DatabaseSync(file);
+      return { kind: "sqlite", handle };
+    } catch (err) {
+      const e = dbError(`无法打开 SQLite 文件 ${file}（只读文件系统或缺少写权限）：${String(err.message || err).slice(0, 120)}`, 503, "db_not_writable");
+      throw e;
+    }
   }
   if (dialect === "libsql") {
     const mod = await importEq("@libsql/client");
@@ -91,7 +110,19 @@ async function loadDriver(dialect, cfg) {
   if (dialect === "pg") {
     const mod = await importEq("pg");
     if (!mod) throw dbError("缺少依赖 pg，请先 npm i pg", 500, "missing_dependency");
-    const pool = new mod.Pool({ connectionString: cfg.url, max: Number(cfg.pool || 8), ssl: cfg.ssl ? { rejectUnauthorized: false } : undefined });
+    // node-postgres 会忽略并警告 libpq 专有的 sslmode / channel_binding，
+    // 因此必须自己翻译成 driver 选项，否则 Neon 强制 TLS 的连接会失败。
+    const cleaned = normalizePgUrl(cfg.url);
+    const forceOff = cfg.ssl === false || /^(0|false|disable)$/i.test(String(process.env.NEKOLOG_DB_SSL || ""));
+    const useSsl = !forceOff && (Boolean(cfg.ssl) || Boolean(cleaned.sslmode) || needsTls(cleaned.url) || /^(1|true|require)$/i.test(String(process.env.NEKOLOG_DB_SSL || "")));
+    const pool = new mod.Pool({
+      connectionString: cleaned.url,
+      max: Number(cfg.pool || 8),
+      idleTimeoutMillis: Number(cfg.idle || 30000),
+      connectionTimeoutMillis: Number(cfg.timeout || 10000),
+      ssl: useSsl ? { rejectUnauthorized: cfg.sslStrict === true } : undefined,
+      application_name: "nekolog",
+    });
     return { kind: "pg", pool };
   }
   if (dialect === "mysql") {
@@ -147,6 +178,34 @@ export function indexBudgetIssues(dialect) {
     }
   }
   return problems;
+}
+
+/**
+ * 把 libpq 风格参数翻译成 node-postgres 能接受的形式：
+ * sslmode 提取出来交给 ssl 选项，channel_binding 剔除（pg 的 SCRAM 默认已启用）。
+ * 这是"Neon 连接串原样贴进来就能用"的前提。
+ */
+export function normalizePgUrl(input) {
+  const raw = String(input || "");
+  let url;
+  try {
+    url = new URL(raw);
+  } catch {
+    return { url: raw, sslmode: "" };
+  }
+  let sslmode = "";
+  const keep = [];
+  for (const [k, v] of url.searchParams.entries()) {
+    if (k === "sslmode") {
+      if (!/^disable$/i.test(v)) sslmode = v;
+      continue;
+    }
+    if (k === "channel_binding") continue;
+    keep.push([k, v]);
+  }
+  url.search = "";
+  for (const [k, v] of keep) url.searchParams.append(k, v);
+  return { url: url.toString(), sslmode };
 }
 
 /** Neon / Supabase 等托管 PG 强制 TLS：URL 里带 sslmode=require 或域名可识别时自动开启 */
