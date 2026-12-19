@@ -18,9 +18,4 @@ npm-debug.log*
 .build-functions/
 *.zip
 /.neon-*
-
-# Tencent Cloud EdgeOne
-.env
-.edgeone/*
-.tef_dist/*
-  
+.tef_dist/
