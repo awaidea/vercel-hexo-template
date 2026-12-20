@@ -286,7 +286,10 @@ i.ms.is-fill path { fill: currentColor; fill-opacity: var(--nk-icon-fill, 0.16);
   content: ""; position: absolute; inset: 0;
   background: linear-gradient(transparent 20%, color-mix(in oklab, var(--md-sys-color-surface) 92%, transparent));
 }
-.nk-card.is-overlay .nk-card-body { margin-top: -44px; }
+/* 叠层卡：标题不再上提压进封面（原先 -44px 会让文章标题盖在博文图片上）；
+   只保留封面底部渐隐与卡片正文的自然间距。 */
+.nk-card.is-overlay { padding-bottom: 4px; }
+.nk-card.is-overlay .nk-card-body { margin-top: 0; }
 
 /* 分栏卡（split） */
 .nk-card.is-split { grid-template-columns: 220px minmax(0, 1fr); }
@@ -320,9 +323,10 @@ i.ms.is-fill path { fill: currentColor; fill-opacity: var(--nk-icon-fill, 0.16);
   backdrop-filter: blur(var(--nk-glass-blur)) saturate(1.08);
   border: 1px solid color-mix(in oklab, var(--md-sys-color-outline-variant) 78%, transparent);
 }
-.nk-article-cover { margin: calc(-1 * clamp(18px, 3vw, 34px)) calc(-1 * clamp(18px, 3vw, 34px)) 22px; overflow: hidden; border-radius: var(--md-sys-shape-xxl) var(--md-sys-shape-xxl) 0 0; max-height: 46vh; }
+/* 封面只做左右出血，不再向上顶（负的上外边距会压到面包屑/标题区），标题与封面之间留固定间距 */
+.nk-article-cover { margin: 0 calc(-1 * clamp(18px, 3vw, 34px)) 30px; overflow: hidden; border-radius: var(--md-sys-shape-xxl) var(--md-sys-shape-xxl) 0 0; max-height: 46vh; }
 .nk-article-cover img { width: 100%; height: 100%; object-fit: cover; }
-.nk-article-head { margin-bottom: 26px; }
+.nk-article-head { margin-top: 8px; margin-bottom: 26px; }
 .nk-article-title { font-family: var(--md-sys-typescale-font-display); font-size: var(--md-sys-typescale-display-medium-size); line-height: 1.08; letter-spacing: -0.035em; font-weight: 800; margin: 0 0 14px; }
 .nk-article-meta { display: flex; flex-wrap: wrap; gap: 16px; font-size: 13px; color: var(--md-sys-color-on-surface-variant); }
 .nk-article-meta a, .nk-article-meta span { display: inline-flex; align-items: center; gap: 5px; }

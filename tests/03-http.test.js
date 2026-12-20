@@ -191,6 +191,21 @@ suite("http / 安装门禁", () => {
 
 /* ================= 认证与会话 ================= */
 suite("http / 链接与路由", () => {
+  test("面包屑分隔符必须真正渲染成图标，不能漏出模板字面量", async () => {
+    const { app } = await installed("crumb");
+    try {
+      await createPost(app, { slug: "crumb-post", title: "面包屑测试", categories: "测试分类" });
+      const html = (await new Client((req, res) => dispatch(app, req, res)).get("/post/crumb-post/")).body.toString();
+      const m = html.match(/<nav class="nk-crumb"[\s\S]*?<\/nav>/);
+      ok(m, "文章页应渲染面包屑");
+      ok(!m[0].includes("icon("), `面包屑漏出未插值的模板字面量：${m[0].slice(0, 120)}`);
+      ok(m[0].includes("#nk-i-chevron_right"), "面包屑分隔符应渲染为 chevron_right 图标");
+      ok(/首页[\s\S]*测试分类[\s\S]*面包屑测试/.test(m[0]), "面包屑层级应为 首页 / 分类 / 标题");
+    } finally {
+      await dispose(app);
+    }
+  });
+
   test("站内导航是根相对路径，只有对外元数据带站点域名", async () => {
     const { app } = await installed("paths", { "site.url": "https://blog.example.test" });
     await createPost(app);

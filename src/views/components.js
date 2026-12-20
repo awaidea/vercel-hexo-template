@@ -396,7 +396,7 @@ export function commentItem(app, node, target, depth = 0) {
 export function crumb(items) {
   return `<nav class="nk-crumb" aria-label="面包屑">${items
     .map((x, i) => (i === items.length - 1 ? `<span>${esc(x.label)}</span>` : `<a href="${escAttr(x.url)}">${esc(x.label)}</a>`))
-    .join('${icon("chevron_right")}')}</nav>`;
+    .join(`${icon("chevron_right")}`)}</nav>`;
 }
 export function chipRow(items) {
   return `<div class="nk-chips">${items
