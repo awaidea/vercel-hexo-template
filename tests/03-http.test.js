@@ -1407,3 +1407,58 @@ suite("http / 交付断言", () => {
     }
   });
 });
+
+
+suite("http / 空白安装", () => {
+  test("向导取消示例内容：装完是空站，但仍标记已安装且能登录", async () => {
+    const app = await makeApp("blank-wizard");
+    const cli = new Client((req, res) => dispatch(app, req, res));
+    try {
+      const first = await cli.get("/setup");
+      const token = (first.body.toString().match(/name="token" value="([^"]+)"/) || [])[1];
+      const pw = "NekoBlank-2026";
+      await cli.post("/setup", { form: { token, action: "next" } });
+      await cli.post("/setup", { form: { token, action: "save", dialect: "sqlite", url: app.cfg.path } });
+      await cli.post("/setup/site", { form: { token, "site.title": "空白站", "site.subtitle": "", "site.url": "" } });
+      const page = await cli.get("/setup?step=4");
+      has(page.body.toString(), 'name="seed_form"', "第 4 步应有示例内容开关");
+      has(page.body.toString(), 'name="seed_demo"', "开关字段应随表单提交");
+      const done = await cli.post("/setup/admin", {
+        form: { token, username: "owner", display_name: "站长", email: "o@b.co", password: pw, password2: pw, seed_form: "1" },
+      });
+      eq(done.status, 200, "安装应完成");
+      const flag = await app.store.db.get("SELECT `mvalue` FROM `nk_meta` WHERE `mkey` = ?", ["installed"]);
+      eq(flag?.mvalue, "1", "应标记已安装");
+      const cnt = async (t) => Number((await app.store.db.get(`SELECT COUNT(*) AS n FROM \`${t}\``))?.n || 0);
+      eq(await cnt("nk_posts"), 0, "不应写入示例文章");
+      eq(await cnt("nk_terms"), 0, "不应写入示例分类/标签");
+      eq(await cnt("nk_notes"), 0, "不应写入示例说说");
+      eq(await cnt("nk_users"), 1, "只应存在管理员一个账号");
+      const login = new Client((req, res) => dispatch(app, req, res));
+      eq((await login.post("/admin/login", { form: { username: "owner", email: "owner", password: pw } })).status, 302, "新管理员应能登录");
+    } finally {
+      await dispose(app);
+    }
+  });
+
+  test("环境变量 NEKOLOG_SEED_DEMO=0 时，非浏览器安装也跳过示例内容", async () => {
+    const app = await makeApp("blank-env");
+    const cli = new Client((req, res) => dispatch(app, req, res));
+    const saved = process.env.NEKOLOG_SEED_DEMO;
+    process.env.NEKOLOG_SEED_DEMO = "0";
+    try {
+      const token = ((await cli.get("/setup")).body.toString().match(/name="token" value="([^"]+)"/) || [])[1];
+      await cli.post("/setup", { form: { token, action: "next" } });
+      await cli.post("/setup", { form: { token, action: "save", dialect: "sqlite", url: app.cfg.path } });
+      await cli.post("/setup/site", { form: { token, "site.title": "静默装站" } });
+      const pw = "Silent-Install-2026";
+      const done = await cli.post("/setup/admin", { form: { token, username: "silent", display_name: "站长", email: "s@b.co", password: pw, password2: pw } });
+      eq(done.status, 200);
+      eq(Number((await app.store.db.get("SELECT COUNT(*) AS n FROM `nk_posts`"))?.n || 0), 0, "env 关闭后不应有示例文章");
+    } finally {
+      if (saved === undefined) delete process.env.NEKOLOG_SEED_DEMO;
+      else process.env.NEKOLOG_SEED_DEMO = saved;
+      await dispose(app);
+    }
+  });
+});

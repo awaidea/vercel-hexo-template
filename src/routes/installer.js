@@ -160,7 +160,16 @@ export function registerInstaller(app) {
     if (!target.settings.get("site.author")) await target.settings.set("site.author", String(c.body?.display_name || username));
     if (!target.settings.get("site.url") && draft()["site.url"]) await target.settings.set("site.url", draft()["site.url"]);
 
-    await seedContent(target, { username, display_name: String(c.body?.display_name || username), email });
+    // 示例内容可选：空白站点用 seed_demo=0（或环境变量 NEKOLOG_SEED_DEMO=0）跳过，
+    // 否则装完就会出现三篇演示文章、示例分类与说说。
+    // 未勾选的 checkbox 不会出现在提交数据里，因此用 seed_form 标记区分
+    // 「表单里被取消勾选」与「非浏览器调用（走 env 默认）」。
+    const wantSeed = c.body?.seed_form !== undefined
+      ? String(c.body.seed_demo ?? "") === "1"
+      : process.env.NEKOLOG_SEED_DEMO !== "0";
+    if (wantSeed) {
+      await seedContent(target, { username, display_name: String(c.body?.display_name || username), email });
+    }
     await target.markInstalled();
     writeConfigFile({ installed: true, [DRAFT_KEY]: undefined });
     seedGitignore();

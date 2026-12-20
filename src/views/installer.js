@@ -85,7 +85,9 @@ function panel({ step, app, data, env, token }) {
         <label><span>邮箱 *</span><input name="email" type="email" value="${escAttr(data.email || "")}" required></label>
         <label><span>密码 *</span><input name="password" type="password" minlength="10" required autocomplete="new-password"></label>
         <label><span>重复密码 *</span><input name="password2" type="password" minlength="10" required autocomplete="new-password"></label>
-        <input type="hidden" name="action" value="admin"><div class="row"><button class="btn solid">安装 NekoLog</button></div>
+        <input type="hidden" name="seed_form" value="1">
+        <label class="chk"><input type="checkbox" name="seed_demo" value="1" checked>写入示例内容（示例文章、分类与说说）；空白站点请取消勾选</label>
+        <input type="hidden" name="seed_absent" value="0">        <input type="hidden" name="action" value="admin"><div class="row"><button class="btn solid">安装 NekoLog</button></div>
       </form>`;
   }
   return `<h1>安装完成 🎉</h1>
