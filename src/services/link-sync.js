@@ -177,7 +177,7 @@ export async function resolveLinks({ store, qexo, settings }) {
       degraded = true;
       note = "已在设置里选择 Qexo 数据源，但未填写端点，已回退本地数据";
     } else {
-      const r = await qexo.listFriends({ includeHidden: source === "merge" && Boolean(qexo.token) });
+      const r = await qexo.listFriends({ includeHidden: source === "merge" && Boolean(qexo.token)  });
       if (!r.ok && !r.friends.length) {
         degraded = true;
         note = `Qexo 拉取失败（${r.error || "未知错误"}），已回退本地数据`;

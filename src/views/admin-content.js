@@ -11,7 +11,7 @@ export function editor({ app, post = {}, kind = "post", mediaPicker = [] }) {
   const meta = p.meta || {};
   const cats = (p.categories || []).map((x) => x.name).join(", ");
   const tags = (p.tags || []).map((x) => x.name).join(", ");
-  const link = p.id ? app.postUrl({ ...p, kind: "post" }) : "";
+  const link = p.id ? app.postPath({ ...p, kind: "post" }) : "";
   return `<form class="editor" method="post" action="" data-editor data-id="${v("id")}">
     <input type="hidden" name="kind" value="${esc(kind)}">
     <input type="hidden" name="_controls" value="allow_comment,allow_ping,sticky,featured">

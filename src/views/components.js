@@ -56,7 +56,7 @@ export function notice(app) {
 export function postCard(app, post, { style, index = 0, showTerm = true } = {}) {
   const s = app.settings;
   const kind = style || s.get("layout.card_style");
-  const url = app.postUrl(post);
+  const url = app.postPath(post);
   const ratio = s.get("layout.card_cover") || "16:9";
   const cover = post.cover || "";
   const terms = [
@@ -79,7 +79,7 @@ export function postCard(app, post, { style, index = 0, showTerm = true } = {}) 
       ${Number(post.comment_count) > 0 ? `<span>${icon("mode_comment")}<i>${esc(post.comment_count)}</i></span>` : ""}
     </div>`;
   const chips = showTerm && terms.length ? `<div class="nk-chips">${terms
-    .map((t) => `<a class="nk-chip" href="${escAttr(app.termUrl({ ...t, kind: t.kind }))}">${icon(t.kind === "category" ? "folder" : "sell")}${esc(t.name)}</a>`)
+    .map((t) => `<a class="nk-chip" href="${escAttr(app.termPath({ ...t, kind: t.kind }))}">${icon(t.kind === "category" ? "folder" : "sell")}${esc(t.name)}</a>`)
     .join("")}</div>` : "";
   const summary = `<p class="nk-card-excerpt">${esc(trunc(post.excerpt || "", 150))}</p>`;
 
@@ -273,12 +273,12 @@ function termsWidget(app, kind, ctx) {
     const max = Math.max(1, ...terms.map((t) => t.count));
     return widget("sell", "标签", `<div class="nk-tagcloud">${terms
       .slice(0, 40)
-      .map((t) => `<a href="${escAttr(app.termUrl({ kind: "tag", slug: t.slug }))}" style="--w:${(0.86 + (t.count / max) * 0.5).toFixed(2)}">${esc(t.name)}<sup>${t.count}</sup></a>`)
+      .map((t) => `<a href="${escAttr(app.termPath({ kind: "tag", slug: t.slug }))}" style="--w:${(0.86 + (t.count / max) * 0.5).toFixed(2)}">${esc(t.name)}<sup>${t.count}</sup></a>`)
       .join("")}</div>`);
   }
   return widget("folder", "分类", `<ul class="nk-term-list">${terms
     .slice(0, 12)
-    .map((t) => `<li><a href="${escAttr(app.termUrl({ kind: "category", slug: t.slug }))}"><span>${esc(t.name)}</span><i>${t.count}</i></a></li>`)
+    .map((t) => `<li><a href="${escAttr(app.termPath({ kind: "category", slug: t.slug }))}"><span>${esc(t.name)}</span><i>${t.count}</i></a></li>`)
     .join("")}</ul>`);
 }
 const jsonOf = (v, f) => {

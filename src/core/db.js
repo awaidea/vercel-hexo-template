@@ -35,22 +35,56 @@ export function dialectOf(input) {
 }
 
 /** 建立数据库连接并返回统一接口 */
+/* 只读短缓存的写世代号：安装向导完成后应用会用新的数据库配置重建实例，
+   若只在本实例内失效，旧实例仍可能返回写前的行。用一个进程级计数器，
+   任何写操作都让它自增，跨实例也能立即失效。 */
+let writeGen = 0;
+function bumpWriteGen() {
+  writeGen += 1;
+}
+
 export async function createDb(cfg = {}) {
   const dia = cfg.dialect || dialectOf(cfg.url);
   const driver = await loadDriver(dia, cfg);
+  /* ---- 只读结果短缓存 ----
+     一次渲染里，计数 / 术语 / 友链这类 SELECT 会被重复触发（实测首页 27 条 SQL 中近一半
+     是重复的），而跨区域数据库单程就是几百毫秒，重复读直接变成首字节的秒数。
+     缓存只作用于只读语句，任何写语句（含 upsert / delete / exec）立刻清空，
+     因此「保存后马上再读」仍然拿到新值。NEKOLOG_READ_MEMO_MS=0 可关闭。 */
+  const MEMO_MS = (() => {
+    const v = Number(process.env.NEKOLOG_READ_MEMO_MS);
+    return Number.isFinite(v) && v >= 0 ? v : 600;
+  })();
+  const memo = new Map();
+  const isRead = (sql) => /^\s*(SELECT|WITH)\b/i.test(String(sql));
+  const execSql = async (sql, params) => {
+    if (!MEMO_MS || !isRead(sql)) {
+      bumpWriteGen(); // 写操作：整个进程内的只读缓存立刻作废
+      if (memo.size) memo.clear();
+      return run(driver, dia, sql, params);
+    }
+    const k = `${sql}\u00b6${JSON.stringify(params ?? null)}`;
+    const hit = memo.get(k);
+    if (hit && hit.gen === writeGen && Date.now() - hit.at < MEMO_MS) return hit.raw;
+    const raw = await run(driver, dia, sql, params);
+    if (memo.size > 500) memo.clear();
+    memo.set(k, { at: Date.now(), gen: writeGen, raw });
+    return raw;
+  };
+
   const db = {
     dialect: dia,
     driver,
     ready: true,
     version: 0,
-    query: (sql, params) => run(driver, dia, sql, params), // -> { rows, changes }
-    all: async (sql, params) => rows(await run(driver, dia, sql, params), dia),
-    get: async (sql, params) => rows(await run(driver, dia, sql, params), dia)[0] || null,
+    query: (sql, params) => execSql(sql, params), // -> { rows, changes }
+    all: async (sql, params) => rows(await execSql(sql, params), dia),
+    get: async (sql, params) => rows(await execSql(sql, params), dia)[0] || null,
     count: async (sql, params) => {
       const r = await db.get(sql, params);
       return Number(r?.n ?? r?.total ?? 0) || 0;
     },
-    exec: (sql) => run(driver, dia, sql, []),
+    exec: (sql) => execSql(sql, []),
     /** 方言感知的存在则更新 */
     upsert: (table, row, pk) => {
       const keys = Object.keys(row);
@@ -64,11 +98,12 @@ export async function createDb(cfg = {}) {
       } else {
         sql += ` ON CONFLICT (\`${pk}\`) DO UPDATE SET ` + touch.map((k) => `\`${k}\` = EXCLUDED.\`${k}\``).join(", ");
       }
-      return run(driver, dia, sql, keys.map((k) => row[k]));
+      return execSql(sql, keys.map((k) => row[k]));
     },
     transaction: (fn) => withTransaction(driver, dia, fn),
     close: () => driver.close?.(),
   };
+
   return db;
 }
 
@@ -345,21 +380,28 @@ export function createStatements(dialect) {
 
 /* ---------------- 建表 / 迁移 ---------------- */
 export async function migrate(db, log = () => {}) {
-  const hasMeta = await tableExists(db, "nk_meta");
+  const t0 = Date.now();
   const ddl = createStatements(db.dialect);
-
+  // 逐表逐索引探测在远端数据库上会变成几十次串行往返（实测 Neon 上迁移要 14 秒），
+  // 而云函数每个新实例都要迁移一次，首字节就被拖死。这里改成整库一次探测 + 已存在即跳过。
+  const before = await inspect(db);
+  let created = 0;
   for (const t of ddl.tables) {
-    if (!hasMeta && (await tableExists(db, t.name))) continue;
+    if (before.tables.has(t.name) || before.tables.has(t.name.toLowerCase())) continue;
     await db.exec(t.sql);
+    created++;
     log(`table ${t.name}`);
   }
+  const ies = dialectHasIfNotExists(db.dialect) ? " IF NOT EXISTS" : "";
+  let idxCreated = 0;
   for (const idx of ddl.indexes) {
-    if (!hasMeta && (await tableExists(db, idx.table)) === false) continue;
-    const ies = dialectHasIfNotExists(db.dialect) ? " IF NOT EXISTS" : "";
+    const iname = indexNameOf(idx.sql);
+    if (before.indexes.has(iname) || before.indexes.has(iname.toLowerCase())) continue;
     try {
       await db.exec(idx.sql.replace(/CREATE (UNIQUE )?INDEX/, (m) => m + ies));
+      idxCreated++;
     } catch {
-      /* MySQL 无 IF NOT EXISTS：重复索引报错可忽略 */
+      /* 并发实例或 MySQL 无 IF NOT EXISTS 时的重复索引报错可忽略 */
     }
   }
 
@@ -367,7 +409,42 @@ export async function migrate(db, log = () => {}) {
   db.version = Number(meta?.mvalue || 0) || SCHEMA_VERSION;
   if (!meta) await db.query("INSERT INTO `nk_meta` (`mkey`, `mvalue`) VALUES (?, ?)", ["schema_version", String(SCHEMA_VERSION)]);
   else if (db.version < SCHEMA_VERSION) await db.query("UPDATE `nk_meta` SET `mvalue` = ? WHERE `mkey` = ?", [String(SCHEMA_VERSION), "schema_version"]);
-  return { from: db.version, to: SCHEMA_VERSION, tables: ddl.tables.map((t) => t.name) };
+  return { from: db.version, to: SCHEMA_VERSION, tables: ddl.tables.map((t) => t.name), created, idxCreated, ms: Date.now() - t0 };
+}
+
+/** 索引名（用于跳过已存在的索引） */
+function indexNameOf(sql) {
+  return String(sql).match(/CREATE (?:UNIQUE )?INDEX(?: IF NOT EXISTS)? [`"]?([a-z0-9_]+)/i)?.[1] || "";
+}
+
+/** 一次性列出库内已有的表名与索引名 */
+async function inspect(db) {
+  const tables = new Set();
+  const indexes = new Set();
+  // 注意：索引名不是 nk_ 前缀（实际是 ix_posts_status 这类），必须按**表名**筛索引，
+  // 否则探测永远命中不到，每次冷启动都会把 20 条 CREATE INDEX 重跑一遍。
+  const sql = {
+    sqlite:
+      "SELECT name, type FROM sqlite_master WHERE type = 'table' AND name LIKE 'nk\\_%' ESCAPE '\\'" +
+      " UNION ALL SELECT name, 'index' FROM sqlite_master WHERE type = 'index' AND tbl_name LIKE 'nk\\_%' ESCAPE '\\'",
+    pg:
+      "SELECT tablename AS name, 'table' AS type FROM pg_tables WHERE schemaname = current_schema() AND tablename LIKE 'nk\\_%' ESCAPE '\\'" +
+      " UNION ALL SELECT indexname, 'index' FROM pg_indexes WHERE schemaname = current_schema() AND tablename LIKE 'nk\\_%' ESCAPE '\\'",
+    mysql:
+      "SELECT table_name AS name, 'table' AS type FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name LIKE 'nk\\_%'" +
+      " UNION ALL SELECT DISTINCT index_name, 'index' FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name LIKE 'nk\\_%'",
+  }[db.dialect];
+  try {
+    const rows = await db.all(sql);
+    for (const r of rows || []) {
+      const n = String(r.name ?? "").toLowerCase();
+      if (!n) continue;
+      (String(r.type) === "index" ? indexes : tables).add(n);
+    }
+  } catch {
+    /* 探测失败就退回逐条建表：CREATE TABLE IF NOT EXISTS / CREATE INDEX IF NOT EXISTS 是幂等的 */
+  }
+  return { tables, indexes };
 }
 
 function dialectHasIfNotExists(d) {

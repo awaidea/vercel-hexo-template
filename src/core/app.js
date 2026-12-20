@@ -129,6 +129,13 @@ export function dbConfigFromEnv() {
   return { dialect: "sqlite", url: "", path: "./data/nekolog.db" };
 }
 
+/** 仅在明确对外的场景给根相对路径补站点基址 */
+function siteAbs(app, path) {
+  const base = String(app.settings.get("site.url") || "").replace(/\/+$/, "");
+  const p = String(path || "/");
+  return !base ? p : p.startsWith("/") ? `${base}${p}` : `${base}/${p}`;
+}
+
 export async function createApp(opts = {}) {
   const cfg = opts.db || dbConfigFromEnv();
   if (cfg.dialect === "sqlite" && !warnedSqlite) {
@@ -174,8 +181,10 @@ export async function createApp(opts = {}) {
       runtime: () => themeRuntimeConfig(settings),
     },
     info: () => siteInfo(settings),
-    postUrl(post) {
-      const base = String(settings.get("site.url") || "").replace(/\/+$/, "");
+    /** 站内导航一律用“根相对路径”：站点可能挂在子路径、换域名或使用预览域名，
+        把 site.url 拼进 href 会让所有链接跳到配置里那个域名。对外用途（canonical /
+        og / rss / sitemap / 分享 / 订阅）才使用 postUrl 这类绝对地址。 */
+    postPath(post) {
       const pattern = settings.get("page.post_permalink") || "slug";
       const d = new Date(post.date);
       const seg =
@@ -186,16 +195,23 @@ export async function createApp(opts = {}) {
           : pattern === "yyyy-mm/slug"
           ? `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}/${post.slug}`
           : post.slug;
-      return `${base}${String(settings.get("page.post_prefix") || "/post/").replace(/([^/])$/, "$1/")}${seg}/`;
+      return `${String(settings.get("page.post_prefix") || "/post/").replace(/([^/])$/, "$1/")}${seg}/`;
+    },
+    pagePath(page) {
+      return `/page/${page.slug}/`;
+    },
+    termPath(term) {
+      const root = term.kind === "category" ? settings.get("page.category_base") : settings.get("page.tag_base");
+      return `${root}${term.slug}/`;
+    },
+    postUrl(post) {
+      return siteAbs(app, app.postPath(post));
     },
     pageUrl(page) {
-      const base = String(settings.get("site.url") || "").replace(/\/+$/, "");
-      return `${base}/page/${page.slug}/`;
+      return siteAbs(app, app.pagePath(page));
     },
     termUrl(term) {
-      const base = String(settings.get("site.url") || "").replace(/\/+$/, "");
-      const root = term.kind === "category" ? settings.get("page.category_base") : settings.get("page.tag_base");
-      return `${base}${root}${term.slug}/`;
+      return siteAbs(app, app.termPath(term));
     },
     installed: async () => {
       // 只缓存"已安装"这一事实：从未安装变为已安装后，同实例的下一个请求即可感知
@@ -254,9 +270,19 @@ export async function createApp(opts = {}) {
  * 进程内复用（Serverless 冷启动后多次调用共享连接）。
  * 配置签名变化（安装向导切换了数据库）时自动重建实例。
  */
+/** 数据库配置的稳定签名：JSON.stringify 会丢掉值为 undefined 的键，
+ *  于是「有无 token」的字段顺序差异会让签名漂移，导致每个请求都重建连接池
+ *  （实测 Makers 上每请求 +2.3 秒，等于每次重新 TCP+TLS 握手到数据库）。 */
+export function configSig(cfg = {}) {
+  return Object.keys(cfg)
+    .sort()
+    .map((k) => `${k}\u0000${cfg[k] === undefined || cfg[k] === null ? "" : String(cfg[k])}`)
+    .join("\u0001");
+}
+
 export async function getApp(opts = {}) {
   const cfg = opts.db || dbConfigFromEnv();
-  const sig = JSON.stringify(cfg);
+  const sig = configSig(cfg);
   const hit = CACHE.get("current");
   const stale = Boolean(globalThis.__NEKOLOG_STALE__);
   if (globalThis.__NEKOLOG_STALE__) globalThis.__NEKOLOG_STALE__ = false;

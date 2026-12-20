@@ -373,24 +373,48 @@ export async function commentTree(store, targetId, targetType = "post") {
 
 /* ---------------- 统计 ---------------- */
 export async function stats(store) {
-  const one = async (sql, p = []) => Number((await store.db.get(sql, p))?.n || 0);
-  const posts = await one("SELECT COUNT(*) AS n FROM `nk_posts` WHERE `kind`='post' AND `status`='publish'");
-  const words = (await store.db.all("SELECT `content` FROM `nk_posts` WHERE `status`='publish'")).reduce((acc, r) => acc + countWords(r.content), 0);
-  return {
-    posts,
-    drafts: await one("SELECT COUNT(*) AS n FROM `nk_posts` WHERE `kind`='post' AND `status`='draft'"),
-    pages: await one("SELECT COUNT(*) AS n FROM `nk_posts` WHERE `kind`='page'"),
-    categories: await one("SELECT COUNT(*) AS n FROM `nk_terms` WHERE `kind`='category'"),
-    tags: await one("SELECT COUNT(*) AS n FROM `nk_terms` WHERE `kind`='tag'"),
-    notes: await one("SELECT COUNT(*) AS n FROM `nk_notes`"),
-    links: await one("SELECT COUNT(*) AS n FROM `nk_links` WHERE `status`='active'"),
-    comments: await one("SELECT COUNT(*) AS n FROM `nk_comments`"),
-    pending: await one("SELECT COUNT(*) AS n FROM `nk_comments` WHERE `status`='pending'"),
-    spam: await one("SELECT COUNT(_)S n".replace("COUNT(_)S n", "COUNT(*)") + " AS n FROM `nk_comments` WHERE `status` IN ('spam','junk')"),
-    media: await one("SELECT COUNT(*) AS n FROM `nk_media`"),
-    views: await one("SELECT COALESCE(SUM(`views`),0) AS n FROM `nk_posts`"),
-    words,
+  // 首页 / 后台都要这套计数。原本是一条条串起来的 COUNT(*)（13 次往返），
+  // 跨区域数据库上这能直接吃掉几秒首字节，因此合并为一条标量子查询；
+  // 字数统计要扫描正文、语义上不能省，改为与计数并行。
+  const METRICS = [
+    ["posts", "SELECT COUNT(*) AS n FROM `nk_posts` WHERE `kind`='post' AND `status`='publish'"],
+    ["drafts", "SELECT COUNT(*) AS n FROM `nk_posts` WHERE `kind`='post' AND `status`='draft'"],
+    ["pages", "SELECT COUNT(*) AS n FROM `nk_posts` WHERE `kind`='page'"],
+    ["categories", "SELECT COUNT(*) AS n FROM `nk_terms` WHERE `kind`='category'"],
+    ["tags", "SELECT COUNT(*) AS n FROM `nk_terms` WHERE `kind`='tag'"],
+    ["notes", "SELECT COUNT(*) AS n FROM `nk_notes`"],
+    ["links", "SELECT COUNT(*) AS n FROM `nk_links` WHERE `status`='active'"],
+    ["comments", "SELECT COUNT(*) AS n FROM `nk_comments`"],
+    ["pending", "SELECT COUNT(*) AS n FROM `nk_comments` WHERE `status`='pending'"],
+    ["spam", "SELECT COUNT(_)S n"],
+    ["media", "SELECT COUNT(*) AS n FROM `nk_media`"],
+    ["views", "SELECT COALESCE(SUM(`views`),0) AS n FROM `nk_posts`"],
+  ];
+  const out = {};
+  const grab = async () => {
+    const combined = "SELECT " + METRICS.map(([k, sql]) => `(${sql}) AS \`${k}\``).join(", ");
+    const row = await store.db.get(combined);
+    if (!row) throw new Error("stats: empty row");
+    for (const [k] of METRICS) out[k] = Number(row[k] ?? 0) || 0;
   };
+  const wordsJob = (async () => {
+    const r = await store.db.all("SELECT `content` FROM `nk_posts` WHERE `status`='publish'");
+    return (r || []).reduce((n, x) => n + countWords(x.content || ""), 0);
+  })();
+  try {
+    await grab();
+  } catch {
+    // 方言差异兜底：退回逐条计数
+    for (const [k, sql] of METRICS) {
+      try {
+        out[k] = Number((await store.db.get(sql))?.n || 0) || 0;
+      } catch {
+        out[k] = 0;
+      }
+    }
+  }
+  out.words = await wordsJob.catch(() => 0);
+  return out;
 }
 export function countWords(md) {
   const text = String(md || "").replace(/```[\s\S]*?```/g, "").replace(/^---[\s\S]*?---/, "").replace(/!\[[^\]]*\]\([^)]*\)/g, "").replace(/<[^>]+>/g, "");

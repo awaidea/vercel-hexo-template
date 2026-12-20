@@ -3,6 +3,18 @@
 
 import { parseCookies, safeHtml, sanitizeFilename } from "./util.js";
 
+/** 无服务器环境判定（每次读环境，便于测试与运行时注入） */
+function onServerless() {
+  return Boolean(
+    process.env.VERCEL ||
+    process.env.CLOUDFLARE_ENV ||
+    process.env.EO_RUNTIME ||
+    process.env.EO_MAKERS ||
+    process.env.MAKERS_RUNTIME ||
+    process.env.AWS_LAMBDA_FUNCTION_VERSION
+  );
+}
+
 const MAX_BODY = Number(process.env.NEKOLOG_MAX_BODY || 12 * 1024 * 1024); // 12MB，覆盖图片上传
 
 /* ---------------- 路由 ---------------- */
@@ -99,6 +111,30 @@ export function clientIp(req) {
   return req.socket?.remoteAddress || "0.0.0.0";
 }
 
+/** 响应是否已下发 Cookie。注意：云函数桥接层的 getHeader("set-cookie") 会返回空数组，
+ *  而 `[]` 是真值 —— 直接判真会把所有页面误判为“带 Cookie”，导致边缘缓存永不生效。 */
+function hasSetCookie(c) {
+  try {
+    const raw = typeof c.res?.getHeader === "function" ? c.res.getHeader("set-cookie") : c?.headers?.["set-cookie"];
+    if (!raw) return false;
+    const list = Array.isArray(raw) ? raw : [raw];
+    return list.some((v) => String(v || "").trim().length > 0);
+  } catch {
+    return true;
+  }
+}
+
+/** 匿名公开页才允许进共享缓存：带会话 Cookie 的请求一律排除 */
+function htmlCacheHeaders(c, status = 200) {
+  try {
+    if (!c?.state?.edgeCache || status !== 200) return {};
+    if (hasSetCookie(c)) return {}; // 已经下发 Cookie（登录态 / CSRF）就不能进共享缓存
+    return { "cache-control": HTML_CACHE, vary: "Cookie" };
+  } catch {
+    return {};
+  }
+}
+
 /* ---------------- 响应 ---------------- */
 export function sendHtml(c, html, status = 200) {
   const buf = Buffer.from(html, "utf8");
@@ -107,6 +143,7 @@ export function sendHtml(c, html, status = 200) {
     "content-length": buf.length,
     "x-content-type-options": "nosniff",
     "x-nekolog": "NekoLog",
+    ...htmlCacheHeaders(c, status),
   });
   c.res.end(buf);
 }
@@ -325,7 +362,7 @@ function sugar(c) {
       {
         "content-type": "text/html; charset=utf-8",
         "x-content-type-options": "nosniff",
-        ...(c.state.edgeCache && c.method === "GET" && status === 200 ? { "cache-control": HTML_CACHE, "vary": "Cookie" } : {}),
+        ...htmlCacheHeaders(c, status),
       },
       Buffer.from(String(str), "utf8")
     );
@@ -340,7 +377,8 @@ function sugar(c) {
 }
 
 /* ---------------- 分发 ---------------- */
-const HTML_CACHE = "public, s-maxage=120, stale-while-revalidate=600";
+const HTML_CACHE = "public, max-age=0, s-maxage=120, stale-while-revalidate=600";
+const PRIVATE_PATH = /^(\/(admin|setup|api|uploads|feeds)(\/|$)|\/robots\.txt)/;
 
 export async function dispatch(app, req, res) {
   const url = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`);
@@ -379,9 +417,11 @@ export async function dispatch(app, req, res) {
     if (c.path.startsWith("/admin") || c.path.startsWith("/setup")) res.setHeader("x-robots-tag", "noindex, nofollow");
     applyCors(app, c, res, url);
     if (app.settings.bool("adv.feature_flags") === false) void 0;
-    if ((app.settings.get("adv.feature_flags") || []).includes("edge-cache")) {
-      c.state.edgeCache = true;
-    }
+    // 无服务器部署下把匿名公开页面交给边缘缓存：否则每个访客都要等函数冷启动（实测首字节 15 秒）。
+    // 只在「请求完全不带 Cookie」时启用 —— 带 Cookie 的一定是会话/预览/统计场景，绝不能把
+    // 别人的登录态导航缓存给他人；响应侧还会再检查一次 set-cookie。
+    const flagged = (app.settings.get("adv.feature_flags") || []).includes("edge-cache");
+    c.state.edgeCache = (onServerless() || flagged) && !c.headers.cookie && (c.method === "GET" || c.method === "HEAD") && !PRIVATE_PATH.test(c.path);
 
     if (app.installGate) {
       const stopped = await app.installGate(c);

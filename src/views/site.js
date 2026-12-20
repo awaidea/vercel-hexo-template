@@ -74,7 +74,7 @@ export const renderSite = {
       ${scrollProgress(app)}
       ${crumb([
         { label: "首页", url: "/" },
-        ...(post.categories?.[0] ? [{ label: post.categories[0].name, url: app.termUrl({ kind: "category", slug: post.categories[0].slug }) }] : []),
+        ...(post.categories?.[0] ? [{ label: post.categories[0].name, url: app.termPath({ kind: "category", slug: post.categories[0].slug }) }] : []),
         { label: post.title },
       ])}
       <article class="nk-article" id="article">
@@ -86,14 +86,14 @@ export const renderSite = {
         </header>
         <div class="nk-article-body md-body">${post.html}</div>
         ${post.tags?.length ? `<div class="nk-article-tags">${post.tags
-            .map((t) => `<a class="nk-chip" href="${escAttr(app.termUrl({ kind: "tag", slug: t.slug }))}">${icon("sell")}${esc(t.name)}</a>`)
+            .map((t) => `<a class="nk-chip" href="${escAttr(app.termPath({ kind: "tag", slug: t.slug }))}">${icon("sell")}${esc(t.name)}</a>`)
             .join("")}</div>` : ""}
         ${copyright(app, post)}
         ${shareRow(app, post)}
       </article>
       <nav class="nk-post-nav">
-        ${prev ? `<a href="${escAttr(app.postUrl(prev))}" class="prev">${icon("chevron_left")}<span><i>上一篇</i><b>${esc(prev.title)}</b></span></a>` : "<span></span>"}
-        ${next ? `<a href="${escAttr(app.postUrl(next))}" class="next"><span><i>下一篇</i><b>${esc(next.title)}</b></span>${icon("chevron_right")}</a>` : "<span></span>"}
+        ${prev ? `<a href="${escAttr(app.postPath(prev))}" class="prev">${icon("chevron_left")}<span><i>上一篇</i><b>${esc(prev.title)}</b></span></a>` : "<span></span>"}
+        ${next ? `<a href="${escAttr(app.postPath(next))}" class="next"><span><i>下一篇</i><b>${esc(next.title)}</b></span>${icon("chevron_right")}</a>` : "<span></span>"}
       </nav>
       ${related?.length ? `<section class="nk-related"><h2 class="nk-sec-title">${icon("auto_awesome")}相关推荐</h2>
         <div class="nk-cards layout-grid">${related.map((p, i) => postCard(app, p, { index: i, showTerm: false })).join("")}</div></section>` : ""}
@@ -164,7 +164,7 @@ export const renderSite = {
       ${mode === "simple"
         ? `<ul class="nk-archive-list">${posts
             .map(
-              (p) => `<li><time>${fmtDate(p.date, "MM-DD")}</time><a href="${escAttr(app.postUrl(p))}">${esc(p.title)}</a></li>`
+              (p) => `<li><time>${fmtDate(p.date, "MM-DD")}</time><a href="${escAttr(app.postPath(p))}">${esc(p.title)}</a></li>`
             )
             .join("")}</ul>`
         : groups
@@ -172,7 +172,7 @@ export const renderSite = {
               (g) => `<section class="nk-archive-year"><h2 class="nk-sec-title">${icon("calendar_month")}<span>${esc(g.year)}</span><i>${g.items.length}</i></h2>
               <div class="nk-archive-timeline">${g.items
                 .map(
-                  (p) => `<a class="nk-archive-item" href="${escAttr(app.postUrl(p))}"><span class="dot"></span><time>${fmtDate(p.date, "MM-DD")}</time><b>${esc(p.title)}</b><i>${(p.tags || []).map((t) => t.name).join(" / ")}</i></a>`
+                  (p) => `<a class="nk-archive-item" href="${escAttr(app.postPath(p))}"><span class="dot"></span><time>${fmtDate(p.date, "MM-DD")}</time><b>${esc(p.title)}</b><i>${(p.tags || []).map((t) => t.name).join(" / ")}</i></a>`
                 )
                 .join("")}</div></section>`
             )
@@ -200,11 +200,11 @@ export const renderSite = {
       ${banner(app, { title: isTag ? "标签" : "分类", subtitle: isTag ? `${cloud.length} 个标签` : `${cloud.length} 个分类`, stats: null })}
       ${isTag
         ? `<div class="nk-tagcloud big">${cloud
-            .map((t) => `<a href="${escAttr(app.termUrl({ kind, slug: t.slug }))}" style="--w:${(0.86 + (t.count / Math.max(1, ...cloud.map((x) => x.count))) * 0.6).toFixed(2)}">${esc(t.name)}<sup>${t.count}</sup></a>`)
+            .map((t) => `<a href="${escAttr(app.termPath({ kind, slug: t.slug }))}" style="--w:${(0.86 + (t.count / Math.max(1, ...cloud.map((x) => x.count))) * 0.6).toFixed(2)}">${esc(t.name)}<sup>${t.count}</sup></a>`)
             .join("")}</div>`
         : `<div class="nk-cat-grid">${cloud
             .map(
-              (t) => `<a class="nk-cat-card" href="${escAttr(app.termUrl({ kind, slug: t.slug }))}">${icon("folder_open")}<b>${esc(t.name)}</b><span>${t.count} 篇</span></a>`
+              (t) => `<a class="nk-cat-card" href="${escAttr(app.termPath({ kind, slug: t.slug }))}">${icon("folder_open")}<b>${esc(t.name)}</b><span>${t.count} 篇</span></a>`
             )
             .join("")}</div>`}
     </main>`;
@@ -258,7 +258,7 @@ function metaRow(app, post, commentCount) {
   for (const w of want) {
     if (w === "date") cells.push(`<span>${icon("calendar_month")}<time datetime="${escAttr(post.date)}">${fmtDate(post.date, "YYYY-MM-DD")}</time></span>`);
     if (w === "updated" && post.updated_at && post.updated_at !== post.date) cells.push(`<span>${icon("update")}${fmtDate(post.updated_at, "YYYY-MM-DD")}</span>`);
-    if (w === "category" && post.categories?.length) cells.push(...post.categories.map((t) => `<a href="${escAttr(app.termUrl({ kind: "category", slug: t.slug }))}">${icon("folder")}${esc(t.name)}</a>`));
+    if (w === "category" && post.categories?.length) cells.push(...post.categories.map((t) => `<a href="${escAttr(app.termPath({ kind: "category", slug: t.slug }))}">${icon("folder")}${esc(t.name)}</a>`));
     if (w === "author") cells.push(`<span>${icon("person")}<i class="nk-hide-sm">${esc(post.author_name || s.get("site.author") || s.get("site.title"))}</i></span>`);
     if (w === "views") cells.push(`<span>${icon("visibility")}<i class="nk-hide-sm">${Number(post.views) || 0}</i></span>`);
     if (w === "comments") cells.push(`<a href="#comments">${icon("mode_comment")}<i class="nk-hide-sm">${commentCount || 0}</i></a>`);

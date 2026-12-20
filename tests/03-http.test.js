@@ -190,6 +190,23 @@ suite("http / 安装门禁", () => {
 });
 
 /* ================= 认证与会话 ================= */
+suite("http / 链接与路由", () => {
+  test("站内导航是根相对路径，只有对外元数据带站点域名", async () => {
+    const { app } = await installed("paths", { "site.url": "https://blog.example.test" });
+    await createPost(app);
+    const home = (await app._cli.get("/")).body.toString();
+    ok(!/href="https:\/\/blog\.example\.test\/(post|page|category|tag|note|links|archive)/.test(home), "首页导航被写成了绝对地址，换域名后会跳错");
+    has(home, 'href="/post/test-post/"');
+    has(home, '<link rel="canonical" href="https://blog.example.test/">');
+
+    const post = (await app._cli.get("/post/test-post/")).body.toString();
+    ok(!/href="https:\/\/blog\.example\.test\/(category|tag)\//.test(post), "分类/标签链接应是相对路径");
+    has(post, '<link rel="canonical" href="https://blog.example.test/post/test-post/">');
+    has(post, 'property="og:url" content="https://blog.example.test/post/test-post/"');
+    await dispose(app);
+  });
+});
+
 suite("http / 认证", () => {
   test("未登录访问后台 -> 跳转登录页并带 next", async () => {
     const { app, cli } = await installed("auth1");
@@ -918,18 +935,42 @@ suite("http / 设置", () => {
     }
   });
 
-  test("实验开关：edge-cache 给 HTML 加 CDN 头", async () => {
-    const { app, cli } = await installed("flags", { "adv.feature_flags": ["edge-cache"] });
+  test("edge-cache：只有匿名公开页进边缘缓存", async () => {
+    const { app } = await installed("cdn1", { "adv.feature_flags": ["edge-cache"] });
     try {
-      const r = await cli.get("/");
-      has(String(r.headers["cache-control"] || ""), "s-maxage");
-      const anon = new Client((req, res) => dispatch(app, req, res));
-      const admin = await anon.get("/admin");
-      notHas(String(admin.headers["cache-control"] || ""), "s-maxage", "需要登录的响应不应被 CDN 缓存");
+      const pub = () => new Client((req, res) => dispatch(app, req, res));
+      const home = await pub().get("/");
+      has(String(home.headers["cache-control"] || ""), "s-maxage", "匿名首页应可边缘缓存");
+      has(String(home.headers["vary"] || ""), "Cookie", "缓存必须按 Cookie 变体");
+      const withCookie = new Client((req, res) => dispatch(app, req, res));
+      withCookie.cookies.set(nkSessionCookie(), "fake");
+      notHas(String((await withCookie.get("/")).headers["cache-control"] || ""), "s-maxage", "带会话 Cookie 的响应不能进共享缓存");
+      for (const p of ["/admin", "/api/v1/posts", "/robots.txt", "/setup"]) {
+        notHas(String((await pub().get(p)).headers["cache-control"] || ""), "s-maxage", `${p} 不应被边缘缓存`);
+      }
     } finally {
       await dispose(app);
     }
   });
+
+  test("edge-cache：无服务器环境默认开启，本地默认关闭", async () => {
+    const { app } = await installed("cdn2");
+    const pub = () => new Client((req, res) => dispatch(app, req, res));
+    const saved = process.env.EO_MAKERS;
+    try {
+      delete process.env.EO_MAKERS;
+      notHas(String((await pub().get("/")).headers["cache-control"] || ""), "s-maxage", "本地开发不应缓存 HTML");
+      process.env.EO_MAKERS = "1";
+      has(String((await pub().get("/")).headers["cache-control"] || ""), "s-maxage", "Makers/Vercel 应默认把匿名页交给边缘缓存");
+    } finally {
+      if (saved === undefined) delete process.env.EO_MAKERS;
+      else process.env.EO_MAKERS = saved;
+      await dispose(app);
+    }
+  });
+
+  const nkSessionCookie = () => "nk_session";
+
 });
 
 /* ================= 开放 API ================= */

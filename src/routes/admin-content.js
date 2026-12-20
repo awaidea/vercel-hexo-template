@@ -93,7 +93,7 @@ export function registerContent(app, base) {
     const saved = await savePost(app.store, c.params.id, input, { authorId: c.state.user?.id });
     await touch();
     await app.auth.log("info", "post.update", { id: saved.id, slug: saved.slug }, c);
-    c.html(JSON.stringify({ ok: true, id: saved.id, slug: saved.slug, url: saved.kind === "page" ? app.pageUrl(saved) : app.postUrl(saved) }), 200, "application/json");
+    c.html(JSON.stringify({ ok: true, id: saved.id, slug: saved.slug, url: saved.kind === "page" ? app.pagePath(saved) : app.postPath(saved) }), 200, "application/json");
   });
 
   app.router.post(`${base}/content/save`, { auth: true, session: true }, async (c) => {
@@ -461,5 +461,5 @@ async function targetLink(app, row) {
   if (row.target_type === "note") return `${app.settings.get("page.notes_path")}${row.target_id}`;
   const post = await app.store.posts.findOne({ id: row.target_id });
   if (!post) return "#";
-  return post.kind === "page" ? app.pageUrl(post) : app.postUrl(post);
+  return post.kind === "page" ? app.pagePath(post) : app.postPath(post);
 }

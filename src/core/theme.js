@@ -245,7 +245,7 @@ export function buildThemeCss(s) {
     [`--nk-panel-a`, glassOpacity.toFixed(3)],
     [`--nk-glass-blur`, `${glass === "off" ? 0 : glassBlur}px`],
     [`--nk-tint`, tint.toFixed(3)],
-    [`--nk-bg-image`, g("theme.bg_image") ? `url("${String(g("theme.bg_image")).split("|")[0]}")` : "none"],
+    [`--nk-bg-image`, g("theme.bg_image") ? `url("${secureUrl(String(g("theme.bg_image")).split("|")[0])}")` : "none"],
     [`--nk-bg-opacity`, (clampNum(num("theme.bg_opacity", 22), 0, 100, 22) / 100).toFixed(3)],
     [`--nk-bg-blur`, `${clampNum(num("theme.bg_blur", 0), 0, 40, 0)}px`],
     [`--nk-content-width`, `${clampNum(num("theme.content_width", 1180), 720, 1900, 1180)}px`],
@@ -275,12 +275,17 @@ export function buildThemeCss(s) {
 }
 
 /** 输出给前端 runtime 的配置摘要（仅 public 设置派生） */
+/** 外部资源统一走 https：站点几乎总是 https 部署，http 图片会被浏览器按混合内容拦截 */
+export function secureUrl(u) {
+  return String(u || "").trim().replace(/^http:\/\//i, "https://");
+}
+
 export function themeRuntimeConfig(s) {
   return {
     mode: s.get("theme.mode"),
     motion: s.get("theme.motion"),
     glass: s.get("theme.glass"),
-    bgImage: s.get("theme.bg_image"),
+    bgImage: secureUrl(s.get("theme.bg_image")),
     bgRandom: s.bool("theme.bg_random"),
     sprite: "", // 由视图层注入（带内容指纹）
     iconStroke: Number(s.get("icon.strength")) || 1.8,

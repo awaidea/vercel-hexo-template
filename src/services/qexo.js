@@ -14,6 +14,8 @@ import { iso } from "../core/util.js";
 
 const DEFAULT_TIMEOUT = 8000;
 const DEFAULT_TTL = 300;
+// 页面渲染等待上游的预算：超过就先出页面，拉取转入后台继续
+const DEFAULT_WAIT = 1200;
 
 export class Qexo {
   /**
@@ -25,6 +27,7 @@ export class Qexo {
     this.timeout = Number(cfg.timeout) || DEFAULT_TIMEOUT;
     this.cache = cfg.cache || null;
     this.cacheTtl = Number(cfg.cacheTtl) || DEFAULT_TTL;
+    this.inflight = new Map();
   }
 
   get configured() {
@@ -55,6 +58,7 @@ export class Qexo {
    * @param {{includeHidden?:boolean,force?:boolean}} opt
    * @returns {{ok:boolean, friends:Array, error:string, source:"qexo-cache"|"qexo-net"|string, status?:number}}
    */
+  /** opt.maxWait: 等待预算（默认 1200ms）；opt.force: 后台手动刷新，等到底 */
   async listFriends(opt = {}) {
     if (!this.configured) return { ok: false, friends: [], error: "未配置 Qexo 端点", source: "none" };
     const wantAll = Boolean(opt.includeHidden) && Boolean(this.token);
@@ -74,22 +78,45 @@ export class Qexo {
     }
 
     const query = wantAll ? { token: this.token } : {};
+    const wait = opt.maxWait === undefined ? DEFAULT_WAIT : Number(opt.maxWait) || 0;
+    if (wait <= 0) return this.#fetchList(path, query, cacheKey);
+
+    // 上游偶发很慢时不能让访客干等：超过预算就先返回旧缓存（或空列表），
+    // 本次请求继续在后台跑完并写缓存，下一位访客拿到的就是新数据。
+    let job = opt.force ? null : this.inflight.get(cacheKey);
+    if (!job) {
+      job = this.#fetchList(path, query, cacheKey);
+      this.inflight.set(cacheKey, job);
+      job.catch(() => {}).finally(() => this.inflight.delete(cacheKey));
+    }
+    const raced = await Promise.race([job, new Promise((res) => setTimeout(() => res(null), wait))]);
+    if (raced) return raced;
+    const stale = this.cache ? await this.cache.get(cacheKey).catch(() => null) : null;
+    const friends = Array.isArray(stale?.friends) ? stale.friends.map(mapQexoFriend) : [];
+    return {
+      ok: friends.length > 0,
+      friends,
+      source: friends.length ? "qexo-stale" : "qexo-slow",
+      error: friends.length ? "" : "上游响应超时",
+      pending: true,
+    };
+  }
+
+  async #fetchList(path, query, cacheKey) {
     const r = await this.#request(path, query, { cacheKey });
     if (!r.ok) {
-      if (cacheKey && this.cache) await this.cache.set(cacheKey, { failed: r.error || "拉取失败", at: iso(new Date()) }, Math.min(45, this.cacheTtl || 30)).catch(() => {});
+      if (cacheKey && this.cache) await this.cache.set(cacheKey, { failed: r.error || "拉取失败" }, Math.min(60, this.cacheTtl)).catch(() => {});
       return { ok: false, friends: [], error: r.error, source: r.source || "qexo-net", status: r.status };
     }
-
     if (cacheKey && this.cache) await this.cache.del(cacheKey).catch(() => {});
     const list = Array.isArray(r.json?.data) ? r.json.data : Array.isArray(r.json?.friends) ? r.json.friends : [];
     const friends = list.filter((x) => x && typeof x === "object").map(mapQexoFriend);
-
     if (this.cache && friends.length) {
       await this.cache
-        .set(cacheKey, { at: iso(new Date()), friends: friends.map(encodeQexoFriend) }, this.cacheTtl)
+        .set(cacheKey, { at: iso(new Date()), friends: friends.map(encodeQexoFriend) }, Math.max(this.cacheTtl, this.cacheTtl * 3))
         .catch(() => {});
     }
-    return { ok: r.json?.status !== false, friends, source: "qexo-net", status: r.status, msg: r.json?.msg || "", fetchedAt: iso(new Date()) };
+    return { ok: r.json?.status !== false, friends, source: "qexo-net", status: r.status, msg: r.json?.msg };
   }
 
   async #request(path, query, opts = {}) {

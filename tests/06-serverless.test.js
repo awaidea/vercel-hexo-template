@@ -4,6 +4,7 @@
 // 这些用例不调用真实平台，只用平台规定的调用形状驱动同一份应用代码，
 // 因此"本地通过 == 上线后的行为"，而不是靠部署去试错。
 
+import { Readable } from "node:stream";
 import { test, suite, ok, eq, ne, has, notHas, match, Client } from "./harness.js";
 import { dispatch } from "../src/core/http.js";
 import { mkdtemp, rm, readFile, readdir, stat, writeFile, chmod, mkdir } from "node:fs/promises";
@@ -494,4 +495,40 @@ await suite("serverless / 只读文件系统", async () => {
       delete globalThis.__NEKOLOG_CFG_ERROR__;
     }
   });
+});
+
+test("边缘缓存判定：getHeader('set-cookie') 返回空数组时仍应可缓存", async () => {
+  const { getApp } = await import("../src/core/app.js");
+  const { dispatch } = await import("../src/core/http.js");
+  const prev = process.env.EO_MAKERS;
+  process.env.EO_MAKERS = "1";
+  const app = await getApp({ db: { dialect: "sqlite", path: ":memory:" } });
+  try {
+    await app.markInstalled();
+    const res = {
+      statusCode: 0,
+      _h: {},
+      cookies: [],
+      setHeader(k, v) {
+        this._h[k.toLowerCase()] = v;
+      },
+      // 平台桥接层的行为：未设置时也返回空数组
+      getHeader(k) {
+        return this._h[k.toLowerCase()] ?? (k.toLowerCase() === "set-cookie" ? [] : undefined);
+      },
+      writeHead(st, h = {}) {
+        this.statusCode = st;
+        for (const [k, v] of Object.entries(h)) this._h[k.toLowerCase()] = v;
+      },
+      end() {},
+    };
+    const req = Object.assign(Readable.from([]), { method: "GET", url: "/", headers: { host: "example.test" }, socket: { remoteAddress: "1.2.3.4" } });
+    await dispatch(app, req, res);
+    ok(String(res._h["cache-control"] || "").includes("s-maxage"), "匿名 GET 首页应带边缘缓存头");
+    ok(typeof res._h.vary === "string" && res._h.vary.includes("Cookie"), "缓存头应按 Cookie 变化");
+  } finally {
+    if (prev === undefined) delete process.env.EO_MAKERS;
+    else process.env.EO_MAKERS = prev;
+    await app.db?.close?.();
+  }
 });

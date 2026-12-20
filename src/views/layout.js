@@ -10,6 +10,17 @@ export function asset(app, name) {
   return app.assets ? app.assets.syncUrl(name) : `/_nk/${name}`;
 }
 
+/** 字体样式表不阻塞渲染：先 preload，到货后再升级为 stylesheet；
+ *  脚本被禁用时用 noscript 兜底，保证字体仍然能生效。 */
+function fontLinks(url) {
+  const u = escAttr(url);
+  return (
+    `<link rel="preconnect" href="${escAttr(origin(url))}" crossorigin>` +
+    `<link rel="preload" as="style" href="${u}" onload="this.onload=null;this.rel='stylesheet'">` +
+    `<noscript><link rel="stylesheet" href="${u}"></noscript>`
+  );
+}
+
 export function shell({ c, app, title, desc, canonical, body, extraHead = "", bodyClass = "", jsonLd = null, mount = "site" }) {
   if (c.state && !c.state.post) c.state.post = c.state?.post || null;
   const s = app.settings;
@@ -64,7 +75,7 @@ ${canonical ? `<link rel="canonical" href="${escAttr(canonical)}">` : ""}
 ${favicon ? `<link rel="icon" href="${escAttr(favicon)}">` : `<link rel="icon" href="data:,">`}
 ${metaOg(c, app, { title, desc, canonical: canonical || host + c.path, image: s.get("brand.og_image") })}
 ${flags.includes("pwa") ? `<link rel="manifest" href="/manifest.webmanifest">` : ""}
-${fontCdn ? `<link rel="preconnect" href="${escAttr(origin(fontCdn))}" crossorigin><link rel="stylesheet" href="${escAttr(fontCdn)}">` : ""}
+${fontCdn ? fontLinks(fontCdn) : ""}
 <link rel="preload" href="${escAttr(sprite)}" as="image" type="image/svg+xml">
 <style id="nk-theme">${app.theme.css()}</style>
 <link rel="stylesheet" href="${asset(app, "site.css")}">

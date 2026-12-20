@@ -252,7 +252,8 @@ export function registerPublic(app) {
 
   /* ---------------- 订阅源与元文件 ---------------- */
   app.router.get("/robots.txt", async (c) => {
-    c.text(s().get("site.robot") || "User-agent: *\nAllow: /", 200, "text/plain; charset=utf-8");
+    const body = String(s().get("site.robot") || "User-agent: *\nAllow: /").trimEnd();
+    c.text(`${body}\n`, 200, "text/plain; charset=utf-8");
   });
   app.router.get("/feeds/rss.xml", async (c) => {
     if (!s().bool("site.rss_enabled")) return redirect404(c, app);
