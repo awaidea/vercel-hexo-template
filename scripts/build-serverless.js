@@ -12,6 +12,7 @@
 //   --with-deps 会把 node_modules 一起放进产物，供"直接上传"模式使用。
 
 import { cp, mkdir, readFile, readdir, rm, writeFile, stat } from "node:fs/promises";
+import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -65,6 +66,22 @@ async function main() {
       ...Object.keys(pkg.optionalDependencies || {}),
       "node:sqlite",
     ];
+    // 静态资源指纹：/_nk/* 下发 immutable 一年缓存，URL 必须随内容变化，
+    // 否则改版后老访客永远拿不到新的 site.css / comments.js。
+    let buildId = "";
+    try {
+      const nh = createHash("sha1");
+      const nkDir = join(out, "_nk");
+      for (const ent of (await readdir(nkDir, { withFileTypes: true })).sort((a, b) => a.name.localeCompare(b.name))) {
+        if (!ent.isFile()) continue;
+        const buf = await readFile(join(nkDir, ent.name));
+        nh.update(`${ent.name}:`).update(buf).update("\n");
+      }
+      buildId = nh.digest("hex").slice(0, 10);
+    } catch {
+      buildId = "";
+    }
+
     const entries = { "index.js": "cloud-functions/index.js", "[[default]].js": "cloud-functions/[[default]].js" };
     try {
       const esbuild = await import("esbuild");
@@ -75,6 +92,7 @@ async function main() {
           continue;
         }
         const r = await esbuild.build({
+          define: { "process.env.NEKOLOG_BUILD_ID": JSON.stringify(buildId) },
           entryPoints: [from],
           outfile: join(fns, file),
           bundle: true,

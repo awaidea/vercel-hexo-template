@@ -319,7 +319,7 @@
           li.id = "c-" + x.id;
           li.innerHTML = `<div class="nk-comment-row">
             <span class="nk-avatar ${x.avatar ? "" : "is-initial"}" style="--av-h:${depth ? 30 : 38}px;width:${depth ? 30 : 38}px;height:${depth ? 30 : 38}px;--av-hue:${x.hue}">
-              ${x.avatar ? `<img src="${x.avatar}" alt="" loading="lazy">` : ""}<span class="fb">${x.initials || "?"}</span></span>
+              ${x.avatar ? `<img src="${x.avatar}" alt="" loading="lazy" decoding="async" width="${depth ? 30 : 38}" height="${depth ? 30 : 38}">` : ""}<span class="fb">${x.initials || "?"}</span></span>
             <div class="nk-comment-main">
               <p class="nk-comment-head"><b></b>${x.is_admin ? '<span class="nk-badge filled">博主</span>' : ""}<span class="dot">·</span><time></time></p>
               <div class="nk-comment-body md-body"></div>
@@ -405,7 +405,7 @@
         });
       }
     }
-    box.insertAdjacentHTML("beforeend", '<ul class="nk-comment-list" data-list></ul>');
+    box.insertAdjacentHTML("beforeend", '<ol class="nk-comment-list" data-list></ol>');
     await loadNoteComments(id, box.querySelector("[data-list]"));
   }
   async function loadNoteComments(id, list) {
@@ -422,7 +422,7 @@
       const row = (x, depth) => {
         const li = document.createElement("li");
         li.className = "nk-comment lv-" + Math.min(depth, 3);
-        li.innerHTML = `<div class="nk-comment-row"><span class="nk-avatar ${x.avatar ? "" : "is-initial"}" style="--av-h:30px;width:30px;height:30px;--av-hue:${x.hue}">${x.avatar ? `<img src="${x.avatar}" alt="" loading="lazy">` : ""}<span class="fb">${x.initials || "?"}</span></span><div class="nk-comment-main"><p class="nk-comment-head"><b></b>${x.is_admin ? '<span class="nk-badge filled">博主</span>' : ""}<span class="dot">·</span><time></time></p><div class="nk-comment-body md-body"></div></div></div>`;
+        li.innerHTML = `<div class="nk-comment-row"><span class="nk-avatar ${x.avatar ? "" : "is-initial"}" style="--av-h:30px;width:30px;height:30px;--av-hue:${x.hue}">${x.avatar ? `<img src="${x.avatar}" alt="" loading="lazy" decoding="async" width="${depth ? 30 : 38}" height="${depth ? 30 : 38}">` : ""}<span class="fb">${x.initials || "?"}</span></span><div class="nk-comment-main"><p class="nk-comment-head"><b></b>${x.is_admin ? '<span class="nk-badge filled">博主</span>' : ""}<span class="dot">·</span><time></time></p><div class="nk-comment-body md-body"></div></div></div>`;
         li.querySelector("b").textContent = x.author;
         li.querySelector("time").textContent = new Date(x.created_at).toLocaleString();
         li.querySelector(".nk-comment-body").innerHTML = x.html;
