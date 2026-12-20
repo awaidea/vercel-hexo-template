@@ -367,7 +367,7 @@ function sugar(c) {
       Buffer.from(String(str), "utf8")
     );
   c.json = (obj, status = 200) => end(status, { "content-type": "application/json; charset=utf-8" }, Buffer.from(JSON.stringify(obj), "utf8"));
-  c.text = (str, status = 200, type = "text/plain; charset=utf-8") => end(status, { "content-type": type }, Buffer.from(String(str), "utf8"));
+  c.text = (str, status = 200, type = "text/plain; charset=utf-8", extra = {}) => end(status, { "content-type": type, ...extra }, Buffer.from(String(str), "utf8"));
   c.xml = (str, status = 200) => end(status, { "content-type": "application/xml; charset=utf-8" }, Buffer.from(String(str), "utf8"));
   c.redirect = (to, status = 302) => {
     c.handled = true;

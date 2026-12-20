@@ -8,6 +8,10 @@ import { extname, join, resolve } from "node:path";
 import { MIME } from "../core/http.js";
 
 const HASH = new Map();
+/* 无服务器产物里云函数读不到 public/ 目录（只读文件系统 + 静态资源不进函数包），
+   此时必须以「构建期注入的资源指纹」作为版本，否则所有 ?v= 都退化成 0，
+   而 /_nk/* 下发的是 max-age=31536000, immutable —— 改版后老访客会一年拿不到新样式。 */
+const BUILD_ID = String(process.env.NEKOLOG_BUILD_ID || "").trim();
 /** 以 size+mtime 生成内容指纹：URL 随文件变化，可安全使用 immutable 长缓存 */
 export async function assetVersion(name, root) {
   const key = `${name}@${root}`;
@@ -28,12 +32,12 @@ export function registerAssets(app) {
   const stamp = (name) => {
     const hit = STAMP.get(name);
     if (hit && hit.at > Date.now() - 5000) return hit.v;
-    let v = "0";
+    let v = BUILD_ID || "0";
     try {
       const st = statSync(join(root, name));
       v = createHash("sha1").update(`${st.size}-${Math.round(st.mtimeMs)}`).digest("hex").slice(0, 10);
     } catch {
-      v = "0";
+      v = BUILD_ID || "0";
     }
     STAMP.set(name, { v, at: Date.now() });
     return v;

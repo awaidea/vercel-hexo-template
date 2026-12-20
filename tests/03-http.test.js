@@ -945,9 +945,13 @@ suite("http / 设置", () => {
       const withCookie = new Client((req, res) => dispatch(app, req, res));
       withCookie.cookies.set(nkSessionCookie(), "fake");
       notHas(String((await withCookie.get("/")).headers["cache-control"] || ""), "s-maxage", "带会话 Cookie 的响应不能进共享缓存");
-      for (const p of ["/admin", "/api/v1/posts", "/robots.txt", "/setup"]) {
+      for (const p of ["/admin", "/api/v1/posts", "/setup"]) {
         notHas(String((await pub().get(p)).headers["cache-control"] || ""), "s-maxage", `${p} 不应被边缘缓存`);
       }
+      // robots.txt 必须可缓存：否则爬虫要等函数冷启动，抓取超时会被判定为「无效」
+      const robots = await pub().get("/robots.txt");
+      has(String(robots.headers["cache-control"] || ""), "s-maxage", "robots.txt 应允许边缘缓存");
+      has((await pub().get("/robots.txt")).text.endsWith("\n"), true, "robots.txt 应以换行结尾");
     } finally {
       await dispose(app);
     }

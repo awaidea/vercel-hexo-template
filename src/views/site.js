@@ -261,7 +261,7 @@ function metaRow(app, post, commentCount) {
     if (w === "category" && post.categories?.length) cells.push(...post.categories.map((t) => `<a href="${escAttr(app.termPath({ kind: "category", slug: t.slug }))}">${icon("folder")}${esc(t.name)}</a>`));
     if (w === "author") cells.push(`<span>${icon("person")}<i class="nk-hide-sm">${esc(post.author_name || s.get("site.author") || s.get("site.title"))}</i></span>`);
     if (w === "views") cells.push(`<span>${icon("visibility")}<i class="nk-hide-sm">${Number(post.views) || 0}</i></span>`);
-    if (w === "comments") cells.push(`<a href="#comments">${icon("mode_comment")}<i class="nk-hide-sm">${commentCount || 0}</i></a>`);
+    if (w === "comments") cells.push(`<a href="#comments" aria-label="查看评论">${icon("mode_comment")}<i class="nk-hide-sm">${commentCount || 0}</i></a>`);
     if (w === "wordage") cells.push(`<span>${icon("text_snippet")}<i class="nk-hide-sm">${(post.wordage || 0).toLocaleString()} 字</i></span>`);
     if (w === "reading") cells.push(`<span>${icon("schedule")}<i class="nk-hide-sm">约 ${Math.max(1, Math.round((post.wordage || 0) / 350))} 分钟</i></span>`);
   }
@@ -272,7 +272,7 @@ function copyright(app, post) {
   if (!app.settings.bool("layout.post_copyright")) return "";
   return `<div class="nk-copyright">
     <p><b>本文标题：</b>${esc(post.title)}</p>
-    <p><b>本文地址：</b><a href="${escAttr(app.postUrl(post))}">${esc(app.postUrl(post))}</a></p>
+    <p><b>本文地址：</b><code data-permalink>${esc(app.postUrl(post))}</code><button type="button" class="nk-btn ghost sm" data-act="copy" data-text="${escAttr(app.postUrl(post))}">${icon("link")}复制链接</button></p>
     <p><b>许可协议：</b>BY-NC-SA，转载请注明出处。</p>
   </div>`;
 }

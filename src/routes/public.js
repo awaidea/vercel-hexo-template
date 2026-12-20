@@ -250,10 +250,14 @@ export function registerPublic(app) {
     c.html(V.search({ c, app, q, posts, took: Date.now() - t0 }));
   });
 
-  /* ---------------- 订阅源与元文件 ---------------- */
+  const ROBOTS_CACHE = "public, max-age=600, s-maxage=600, stale-while-revalidate=3600";
+
+/* ---------------- 订阅源与元文件 ---------------- */
   app.router.get("/robots.txt", async (c) => {
     const body = String(s().get("site.robot") || "User-agent: *\nAllow: /").trimEnd();
-    c.text(`${body}\n`, 200, "text/plain; charset=utf-8");
+    // robots.txt 无 Cookie、无隐私，给它长缓存：否则爬虫每次都要等函数冷启动，
+    // Lighthouse / 搜索引擎抓取容易超时并判定为「robots.txt 无效」。
+    c.text(`${body}\n`, 200, "text/plain; charset=utf-8", { "cache-control": ROBOTS_CACHE });
   });
   app.router.get("/feeds/rss.xml", async (c) => {
     if (!s().bool("site.rss_enabled")) return redirect404(c, app);

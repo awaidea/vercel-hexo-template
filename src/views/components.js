@@ -11,7 +11,7 @@ export function avatarTag(app, data, size = 40, cls = "") {
   const a = app.helpers.avatarFor(data);
   const style = `--av-h:${size}px;width:${size}px;height:${size}px;--av-hue:${a.color}`;
   if (a.url) {
-    return `<span class="nk-avatar ${cls}" style="${style}" data-avatar="${escAttr(a.kind)}"><img src="${escAttr(a.url)}" alt="" loading="lazy" decoding="async"><span class="fb">${esc(a.initials)}</span></span>`;
+    return `<span class="nk-avatar ${cls}" style="${style}" data-avatar="${escAttr(a.kind)}"><img src="${escAttr(a.url)}" width="${size}" height="${size}" alt="" loading="lazy" decoding="async"><span class="fb">${esc(a.initials)}</span></span>`;
   }
   return `<span class="nk-avatar is-initial ${cls}" style="${style}" data-avatar="initials"><span>${esc(a.initials)}</span></span>`;
 }
@@ -303,9 +303,9 @@ export function commentSection(app, { target, comments, depth = 0, c }) {
   return `<section class="nk-comments" id="comments">
     <h2 class="nk-sec-title">${icon("chat_bubble")}<span>评论 <i>${comments.length}</i></span></h2>
     ${closed ? `<p class="nk-comments-closed">${icon("lock")} 该篇评论已关闭</p>` : commentForm(app, target, c)}
-    <div class="nk-comment-list" data-comment-list>
+    <ol class="nk-comment-list" data-comment-list>
       ${comments.length ? comments.map((n) => commentItem(app, n, target, depth)).join("") : `<p class="nk-comment-none">还没有评论，来说两句吧</p>`}
-    </div>
+    </ol>
     ${comments.length > 20 ? `<button class="nk-btn tonal" type="button" data-act="more-comments">${icon("expand_more")}查看更多评论</button>` : ""}
   </section>`;
 }
@@ -383,13 +383,13 @@ export function commentItem(app, node, target, depth = 0) {
         <div class="nk-comment-acts">
           <button type="button" data-act="reply" data-id="${escAttr(node.id)}" data-author="${escAttr(name)}">${icon("reply")}回复</button>
           <button type="button" data-act="like" data-id="${escAttr(node.id)}">${icon("favorite_border")}<i>${Number(node.likes) || 0}</i></button>
-          <a class="nk-quote" href="#c-${escAttr(node.id)}">${icon("link")}</a>
+          <a class="nk-quote" href="#c-${escAttr(node.id)}" aria-label="定位到该条评论" title="定位到该条评论">${icon("link")}</a>
         </div>
         <div class="nk-reply-slot" data-slot="${escAttr(node.id)}"></div>
         ${node.children?.length ? `<ol class="nk-children">${node.children.map((ch) => commentItem(app, ch, target, depth + 1)).join("")}</ol>` : ""}
       </div>
     </div>
-  </ol>`;
+  </li>`;
 }
 
 /* ---------------- 杂项 ---------------- */

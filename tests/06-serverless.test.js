@@ -532,3 +532,11 @@ test("边缘缓存判定：getHeader('set-cookie') 返回空数组时仍应可�
     await app.db?.close?.();
   }
 });
+
+test("资源指纹：读不到 public/ 时也必须随构建内容变化（immutable 缓存才安全）", () => {
+  const src = readFileSync(join(ROOT, "scripts", "build-serverless.js"), "utf8");
+  const assets = readFileSync(join(ROOT, "src", "routes", "assets.js"), "utf8");
+  ok(src.includes('define: { "process.env.NEKOLOG_BUILD_ID"'), "构建脚本未注入资源指纹");
+  ok(src.includes("nh.digest"), "未按静态资源内容计算指纹");
+  ok(assets.includes("BUILD_ID || \"0\""), "assets 未回退到构建期指纹");
+});
