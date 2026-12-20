@@ -227,7 +227,9 @@ export function buildThemeCss(s) {
     ...Object.entries(TYPE).flatMap(([k, [size, lh, ls]]) => [
       [`--md-sys-typescale-${k.replace(/_/g, "-")}-size`, `calc(${size}rem * ${fontScale})`],
       [`--md-sys-typescale-${k.replace(/_/g, "-")}-line`, `${(lh / size).toFixed(3)}`],
-      [`--md-sys-typescale-${k.replace(/_/g, "-")}-track`, `${ls}rem`],
+      // 字距单位是 px（M3 规范里第三列是像素值）。这里曾误写成 rem，
+      // 于是 body 的 0.25 变成 4px、label 的 0.5 变成 8px，中文之间被推得很开。
+      [`--md-sys-typescale-${k.replace(/_/g, "-")}-track`, `${ls}px`],
     ]),
     [`--md-sys-typescale-font`, g("theme.font_body") || "system-ui, sans-serif"],
     [`--md-sys-typescale-font-display`, g("theme.font_display") || g("theme.font_body") || "system-ui, sans-serif"],

@@ -95,7 +95,16 @@ const DB_TOKEN_ENVS = ["NEKOLOG_DB_TOKEN", "TURSO_AUTH_TOKEN", "DATABASE_AUTH_TO
 
 /** 是否运行在无持久磁盘的 Serverless 环境（此时 SQLite / 本地上传都不可用） */
 export function isServerless() {
-  return Boolean(process.env.VERCEL || process.env.CLOUDFLARE_ENV || process.env.EO_RUNTIME || process.env.MAKERS_RUNTIME || process.env.AWS_LAMBDA_FUNCTION_VERSION);
+  return Boolean(
+    process.env.VERCEL ||
+    process.env.CLOUDFLARE_ENV ||
+    process.env.EO_RUNTIME ||
+    // EO_MAKERS 是 EdgeOne Makers 云函数实际注入的标记（沙箱实测：process.env 里有 EO_MAKERS，
+    // 没有 EO_RUNTIME/MAKERS_RUNTIME），漏掉它会让只读环境静默退回 SQLite 并报 node:sqlite 缺失
+    process.env.EO_MAKERS ||
+    process.env.MAKERS_RUNTIME ||
+    process.env.AWS_LAMBDA_FUNCTION_VERSION
+  );
 }
 
 export function dbConfigFromEnv() {

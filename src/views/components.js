@@ -319,22 +319,42 @@ function commentClosed(app, target) {
 export function commentForm(app, target, c) {
   const s = app.settings;
   const guest = s.bool("comment.guest") && !s.bool("comment.require_login");
+    // 注意：小窗里的字段不能用 required —— 面板隐藏时 Chromium 会因“控件不可聚焦”
+    // 直接吞掉 submit 事件（校验反馈给不到用户）。这里改用 aria-required +
+    // comments.js 的 checkIdentity() 与服务端校验兜底。
   const cap = app.captcha.config();
+  const needMail = s.bool("comment.field_email");
+  const maxLen = Number(s.get("comment.max_length")) || 1500;
+  const placeholder = s.bool("comment.markdown") ? "支持 Markdown：粗体、链接、代码块…" : "说点什么";
+  // 评论框只留「头像 + 输入框」：昵称/邮箱/网站收进页内小窗（data-id-panel），
+  // 点头像或点发送时弹出。字段仍在 form 内，payload()/校验逻辑不用改。
   return `<form class="nk-cform" data-comment-form data-target="${escAttr(target?.id || "")}" data-kind="${esc(target?.kind || "post")}" autocomplete="on">
-    ${guest ? `<div class="nk-cform-id">
-      <label><span>昵称 *</span><input name="author" maxlength="32" placeholder="怎么称呼你" required></label>
-      <label><span>邮箱 ${s.bool("comment.field_email") ? "*" : ""}</span><input name="email" type="email" maxlength="120" placeholder="用于头像与回复通知" ${s.bool("comment.field_email") ? "required" : ""}></label>
-      ${s.bool("comment.field_site") ? `<label><span>网站</span><input name="site" type="url" maxlength="160" placeholder="https://（可选）"></label>` : ""}
+    <div class="nk-cform-row">
+      <button type="button" class="nk-cform-avatar" data-id-open title="填写昵称与邮箱" aria-label="填写昵称与邮箱">
+        <span class="nk-cform-avatar-mark" data-avatar-mark>${icon("person")}</span>
+      </button>
+      <textarea class="nk-cform-input" name="content" rows="3" maxlength="${maxLen}" placeholder="${placeholder}" aria-label="评论内容" required></textarea>
+    </div>
+    ${guest ? `<div class="nk-cform-panel" data-id-panel hidden>
+      <div class="nk-cform-dialog" role="dialog" aria-label="你的信息">
+        <div class="nk-cform-dialog-head">
+          <strong>你的信息</strong>
+          <button type="button" class="nk-cform-x" data-id-close aria-label="关闭">${icon("close")}</button>
+        </div>
+        <p class="nk-cform-tip">昵称必填${needMail ? "，邮箱必填（用于头像与回复通知）" : "；邮箱选填，用于头像与回复通知"}${s.bool("comment.field_site") ? "，网站选填" : ""}。填好点「完成」，下次自动带入。</p>
+        <label><span>昵称 *</span><input name="author" maxlength="32" placeholder="怎么称呼你" aria-required="true"></label>
+        <label><span>邮箱${needMail ? " *" : ""}</span><input name="email" type="email" maxlength="120" placeholder="用于头像与回复通知"${needMail ? ' aria-required="true"' : ""}></label>
+        ${s.bool("comment.field_site") ? `<label><span>网站</span><input name="site" type="url" maxlength="160" placeholder="https://（可选）"></label>` : ""}
+        <label class="nk-remember"><input type="checkbox" name="remember" checked>${icon("check_small")}记住我</label>
+        <button type="button" class="nk-btn filled" data-id-save>${icon("check")}完成</button>
+      </div>
     </div>` : `<p class="nk-cform-login">请先<a href="${esc(s.get("security.admin_path") || "/admin")}/login?comment=1">登录</a>后评论</p>`}
-    <label class="nk-cform-body"><span>内容</span>
-      <textarea name="content" rows="4" maxlength="${Number(s.get("comment.max_length")) || 1500}" placeholder="${s.bool("comment.markdown") ? "支持 Markdown：粗体、链接、代码块…" : "说点什么"}" required></textarea>
-    </label>
     ${cap.provider === "local" ? captchaLocal(cap) : cap.provider !== "off" ? `<div class="nk-captcha" data-captcha="${esc(cap.provider)}" data-sitekey="${escAttr(cap.site_key)}" data-theme="${esc(cap.theme)}" data-size="${esc(cap.size)}"></div>` : ""}
     <input type="text" name="_hp" tabIndex="-1" autocomplete="off" aria-hidden="true" class="nk-hp">
     <input type="hidden" name="_csrf" value="${escAttr(c?.state?.csrf || "")}">
     <div class="nk-cform-foot">
-      <label class="nk-remember"><input type="checkbox" name="remember" checked>${icon("check_small")}记住我</label>
       ${s.bool("comment.markdown") ? `<span class="nk-md-hint">${icon("data_object")}Markdown</span>` : ""}
+      <button type="button" class="nk-cform-who" data-id-open>${icon("person")}<span data-who>填写昵称</span></button>
       <button class="nk-btn filled" type="submit">${icon("send")}发表评论</button>
     </div>
     <p class="nk-cform-status" role="status" aria-live="polite"></p>

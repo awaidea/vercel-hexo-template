@@ -351,7 +351,11 @@ curl -H "Authorization: Bearer nlk_xxx" https://your.site/api/v1/posts?limit=5
 | \`icon.caps\` | 线帽 round / square / butt |
 | \`icon.fill\` | none 纯线性；soft 时对心形、书签类做低透明度填充 |
 
-新增图标：在 \`src/views/icons.js\` 的 \`ICONS\` 里加一条 path（\`ALIAS\` 可做同义归一），然后跑 \`npm run icons\`。测试会校验**源码引用的每个图标名都有字形**，写错会直接测出来，不会静默变空白。
+ 新增图标：在 \`src/views/icons.js\` 的 \`ICONS\` 里加一条 path（\`ALIAS\` 可做同义归一），然后跑 \`npm run icons\`。
+
+ 一个容易踩的坑：服务端 \`icon()\` 会经 \`ALIAS\` 归一，但前端 \`nkIcon("name")\` 是直接拼 \`#nk-i-<name>\`，**别名在浏览器里等于引用不存在的 symbol，图标会静默空白**（曾出现在评论点赞按钮上）。所以前端只准写 \`ICONS\` 里的真实字形名；\`npm run icons\` 与契约测试都会硬校验这一点。
+
+ 测试还会校验**模板引用的每个图标名都有字形**，写错会直接测出来。
 
 品牌资源（站点图标、Logo、头像、打赏二维码）依旧**不自动生成、不放占位图**，需在「外观 → 品牌图片」自行上传。
 

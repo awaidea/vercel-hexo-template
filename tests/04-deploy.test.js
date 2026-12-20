@@ -6,6 +6,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { buildThemeCss } from "../src/core/theme.js";
 import { defaultSettings, FIELDS } from "../src/core/defaults.js";
+import { ICONS } from "../src/views/icons.js";
 
 const ROOT = resolve(import.meta.dirname, "..");
 const rd = (p) => readFileSync(join(ROOT, p), "utf8");
@@ -194,6 +195,25 @@ suite("contract / CSS 变量与主题一致性", () => {
     has(css, ".nk-ic");
     has(rd("src/views/icons.js"), "resolveIcon");
     has(rd("src/views/layout.js"), "spriteHref");
+  });
+
+  test("前端 nkIcon 只能用真实字形名（客户端不走别名表）", () => {
+    // 服务端 icon() 会经 ALIAS 解析，浏览器里的 nkIcon() 直接拼 #nk-i-<name>；
+    // 用别名名等于引用不存在的 symbol，图标整块空白（曾出现在评论点赞按钮）。
+    const bad = [];
+    for (const f of ["site.js", "comments.js", "admin.js"]) {
+      const src = rd("public/" + f);
+      for (const m of src.matchAll(/\bnkIcon\(\s*"([a-z_0-9]+)"/g)) {
+        if (!ICONS[m[1]]) bad.push(f + ":" + m[1]);
+      }
+    }
+    ok(!bad.length, "前端图标名不存在于字形表：" + bad.join(", "));
+    const cmt = rd("public/comments.js");
+    ok(cmt.includes('nkIcon("heart")'), "点赞未激活态应使用 heart");
+    ok(cmt.includes('nkIcon("favorite")'), "点赞已激活态应使用 favorite");
+    const sprite = rd("public/icons.svg");
+    has(sprite, '<symbol id="nk-i-heart"');
+    has(sprite, '<symbol id="nk-i-favorite"');
   });
 });
 

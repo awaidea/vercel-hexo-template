@@ -76,6 +76,103 @@
     }
   }
 
+  /* ---------- 身份小窗：昵称 / 邮箱 / 网站 ---------- */
+  // 评论框面上只有头像与输入框；身份信息在页内小窗里填写，并沿用「记住我」本地存储。
+  const panelOf = (form) => form?.querySelector("[data-id-panel]");
+  function say(form, msg, err) {
+    const st = form.querySelector(".nk-cform-status");
+    if (!st) return;
+    st.className = "nk-cform-status" + (err ? " err" : "");
+    st.textContent = msg || "";
+    if (msg) setTimeout(() => { if (st.textContent === msg) st.textContent = ""; }, 6000);
+  }
+  function prefill(form) {
+    const me = LS.get("me", null);
+    if (!me) return;
+    if (form.author && !form.author.value) form.author.value = me.author || "";
+    if (form.email && !form.email.value) form.email.value = me.email || "";
+    if (form.site && !form.site.value) form.site.value = me.site || "";
+  }
+  function syncWho(form) {
+    const mark = form.querySelector("[data-avatar-mark]");
+    const who = form.querySelector("[data-who]");
+    const name = String(form.author?.value || "").trim();
+    if (mark) mark.innerHTML = name ? "" + Array.from(name)[0].toUpperCase() : nkIcon("person");
+    if (who) {
+      who.textContent = name || "填写昵称";
+      who.closest(".nk-cform-who")?.classList.toggle("filled", !!name);
+    }
+  }
+  function openPanel(form, resume) {
+    const p = panelOf(form);
+    if (!p) return;
+    prefill(form);
+    syncWho(form);
+    p.hidden = false;
+    if (resume) p.dataset.resume = "1"; else delete p.dataset.resume;
+    setTimeout(() => form.author?.focus(), 30);
+  }
+  function closePanel(form) {
+    const p = panelOf(form);
+    if (!p) return;
+    p.hidden = true;
+    delete p.dataset.resume;
+    syncWho(form);
+  }
+  // 回访者应直接带着上次的身份，而不是每次都被要求再填一遍。
+  function initIdentity(root) {
+    $$("[data-id-panel]", root || document).forEach((p) => {
+      const form = p.closest("form");
+      if (!form) return;
+      prefill(form);
+      syncWho(form);
+      form.addEventListener("input", (e) => {
+        if (e.target === form.author || e.target === form.email) syncWho(form);
+      });
+    });
+  }
+  function checkIdentity(form) {
+    if (!panelOf(form)) return ""; // 需登录的站点：身份来自会话，无需填写
+    const name = String(form.author?.value || "").trim();
+    if (!name) return "先填个昵称吧";
+    const mail = String(form.email?.value || "").trim();
+    if (form.email?.hasAttribute("aria-required") && !mail) return "邮箱用于头像与回复通知，请填写";
+    if (mail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail)) return "邮箱格式看起来不对";
+    return "";
+  }
+
+  function doSubmit(form) {
+    const bad = checkIdentity(form);
+    if (bad) { say(form, bad, true); openPanel(form, true); return; }
+    submit(form, payload(form));
+  }
+  function resumeSubmit(form) {
+    const p = panelOf(form);
+    if (p) delete p.dataset.resume;
+    if (typeof form.requestSubmit === "function") form.requestSubmit();
+    else submit(form, payload(form));
+  }
+  document.addEventListener("click", (e) => {
+    const bg = e.target.closest?.("[data-id-panel]");
+    if (bg && e.target === bg) { closePanel(bg.closest("form")); return; }
+    const t = e.target.closest?.("[data-id-open],[data-id-close],[data-id-save]");
+    if (!t) return;
+    const form = t.closest("form");
+    if (!form) return;
+    if (t.hasAttribute("data-id-open")) { openPanel(form, false); return; }
+    if (t.hasAttribute("data-id-close")) { closePanel(form); return; }
+    const bad = checkIdentity(form);
+    if (bad) { say(form, bad, true); return; }
+    remember(form);
+    const go = panelOf(form)?.dataset.resume === "1";
+    closePanel(form);
+    if (go) resumeSubmit(form);
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    $$("[data-id-panel]:not([hidden])").forEach((p) => closePanel(p.closest("form")));
+  });
+
   /* ---------- 提交评论 ---------- */
   async function submit(form, data) {
     const status = form.querySelector(".nk-cform-status");
@@ -98,8 +195,10 @@
       status.textContent = r.message || "已提交";
       toast(r.message || "评论已提交");
       if (r.status === "approved" && r.item) prependComment(form, r.item);
+      remember(form); // 必须在 reset 之前：否则存进去的是空值（原「记住我」失效的原因）
       form.reset();
-      remember(form);
+      prefill(form); // 发布后继续保留已记住的身份，避免下一步又被要求填写
+      syncWho(form);
       if (cap.provider === "local") loadCaptcha(true);
     } catch (err) {
       status.textContent = err?.data?.message || err.message || "网络异常，稍后再试";
@@ -168,12 +267,16 @@
     wrap.className = "nk-cform nk-reply-box";
     wrap.innerHTML = form.innerHTML;
     wrap.querySelector("[data-comment-list]")?.remove();
+    prefill(wrap);
+    syncWho(wrap);
     slot.append(wrap);
     form.dataset.parent = id;
     const ta = wrap.querySelector('textarea[name=content]');
     const status = wrap.querySelector(".nk-cform-status");
     wrap.addEventListener("submit", async (e) => {
       e.preventDefault();
+      const bad = checkIdentity(wrap);
+      if (bad) { say(wrap, bad, true); openPanel(wrap, true); return; }
       const data = payload(wrap);
       data.parent = id;
       data._csrf = form._csrf?.value || "";
@@ -221,7 +324,7 @@
               <p class="nk-comment-head"><b></b>${x.is_admin ? '<span class="nk-badge filled">博主</span>' : ""}<span class="dot">·</span><time></time></p>
               <div class="nk-comment-body md-body"></div>
               <div class="nk-comment-acts"><button type="button" data-act="reply" data-author="">${nkIcon("reply")}回复</button>
-              <button type="button" data-act="like" data-id="${x.id}">${nkIcon("favorite_border")}<i>${x.likes || 0}</i></button></div>
+              <button type="button" data-act="like" data-id="${x.id}">${nkIcon("heart")}<i>${x.likes || 0}</i></button></div>
               <div class="nk-reply-slot" data-slot="${x.id}"></div>
             </div></div>`;
           li.querySelector("b").textContent = x.author;
@@ -298,7 +401,7 @@
         if (cap.provider === "local") bindLocalCaptcha(form);
         form.addEventListener("submit", (e) => {
           e.preventDefault();
-          submit(form, payload(form));
+          doSubmit(form);
         });
       }
     }
@@ -377,7 +480,7 @@
       if (cap.provider !== "off" && cap.provider !== "local") initExternalCaptcha();
       form.addEventListener("submit", (e) => {
         e.preventDefault();
-        submit(form, payload(form));
+        doSubmit(form);
       });
       $$('[name="remember"]', form).forEach((x) => (x.checked = true));
     }
@@ -388,6 +491,7 @@
     const noteForm = $("#note-comments");
     void noteForm;
     initLinkApply();
+    initIdentity();
     const q = new URLSearchParams(location.search);
     if (q.get("to")) {
       const slot = $(`[data-slot="${CSS.escape(q.get("to"))}"]`);
