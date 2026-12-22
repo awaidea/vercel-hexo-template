@@ -19,3 +19,6 @@ npm-debug.log*
 *.zip
 /.neon-*
 .tef_dist/
+
+# 会话产物（截图 / 备份），不属于框架源码
+/output/

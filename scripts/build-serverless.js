@@ -60,7 +60,11 @@ async function main() {
     //    这样源码与函数代码都不会出现在可被静态访问/列目录的位置。
     const fns = process.env.NEKOLOG_FUNCTIONS_DIR ? resolve(process.env.NEKOLOG_FUNCTIONS_DIR) : join(root, ".build-functions");
     await mkdir(fns, { recursive: true });
-    const pkg = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
+    // 必须先清掉上一次生成的 bundle：留着旧文件时，一旦 esbuild 没跑起来（依赖被裁、
+    // 版本不匹配等），下面只是把**陈旧产物**复制进 dist，部署出去的仍是旧代码，
+    // 而构建日志看着一切正常。清掉后要么产出新 bundle，要么直接失败。
+    for (const stale of ["index.js", "[[default]].js"]) await rm(join(fns, stale), { force: true });
+    await rm(join(fns, "lib"), { recursive: true, force: true });    const pkg = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
     const externals = [
       ...Object.keys(pkg.dependencies || {}),
       ...Object.keys(pkg.optionalDependencies || {}),
@@ -227,6 +231,37 @@ async function main() {
     console.log(`  ⚠ 静态根/产物中存在不该暴露的文件：${leaks.slice(0, 6).join(", ")}`);
     process.exitCode = 1;
   }
+  if (target === "makers") {
+    // 构建完整性校验：bundle 必须比源码新，并且确实打进了当前源码里的标记串。
+    // 否则宁可让构建失败，也不要发布一份“看起来成功、其实是旧代码”的产物。
+    try {
+      const newest = async (dir) => {
+        let n = 0;
+        for (const ent of await readdir(dir, { withFileTypes: true })) {
+          if (ent.name === "node_modules" || ent.name.startsWith(".")) continue;
+          const f = join(dir, ent.name);
+          n = Math.max(n, ent.isDirectory() ? await newest(f) : (await stat(f)).mtimeMs);
+        }
+        return n;
+      };
+      const srcM = await newest(join(root, "src"));
+      for (const f of ["index.js", "[[default]].js"]) {
+        const pth = join(out, "cloud-functions", f);
+        if (!(await exists(pth))) continue;
+        const st = await stat(pth);
+        const text = await readFile(pth, "utf8");
+        if (st.mtimeMs < srcM) {
+          missing.push(`cloud-functions/${f} 早于源码（陈旧产物，请检查 esbuild 是否可用）`);
+        }
+        if (!text.includes("nekolog:makers")) {
+          missing.push(`cloud-functions/${f} 不含当前源码标记（疑似旧产物）`);
+        }
+      }
+    } catch {
+      /* 校验本身失败不应阻断构建 */
+    }
+  }
+
   if (missing.length) {
     console.log(`  ⚠ 缺失：${missing.join(", ")}`);
     process.exitCode = 1;
