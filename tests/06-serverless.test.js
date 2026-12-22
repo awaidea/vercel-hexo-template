@@ -455,32 +455,28 @@ await suite("serverless / 只读文件系统", async () => {
       eq(configWritable(), false, "应识别出配置文件不可写");
 
       const cli = new Client((req, res) => dispatch(app, req, res));
-      const first = await cli.get("/setup");
-      eq(first.status, 200);
-      const token = (first.text.match(/name="token" value="([^"]+)"/) || [])[1];
-      ok(token);
+      // 只读文件系统：连接串来自环境变量，OOBE 必须能走完且不写配置文件
+      const panel = await cli.get("/setup");
+      eq(panel.status, 200);
+      has(panel.text, "环境自检");
+      has(panel.text, "只读", "自检面板应指出配置写盘只读");
+      has(panel.text, "NEKOLOG_DB_URL", "应说明连接串来自环境变量");
+      const token = (panel.text.match(/name="token" value="([^"]+)"/) || [])[1];
+      ok(token, "OOBE 应带安装令牌");
 
-      // 测试连接并保存：只读 FS 下返回带指引的成功提示，而不是 500
-      const step2 = await cli.post("/setup", { form: { token, action: "save", dialect: "sqlite", url: join(dir, "ro.db") } });
-      ok(step2.status === 200 || step2.status === 302, `状态 ${step2.status}`);
-      const wizard = step2.status === 302 ? await cli.get("/setup?step=3") : step2;
-      has(wizard.text, "NEKOLOG_DB_URL", "向导应指引使用环境变量");
-      has(wizard.text, "只读");
-      notHas(wizard.text, "EACCES", "不得把底层权限错误直接甩给用户");
+      const step2 = await cli.post("/setup/step2", { form: { token } });
+      eq(step2.status, 200, `应进入站点与管理员一步（${step2.status}）`);
+      notHas(step2.text, 'name="url"', "只读环境也不得要求填写连接串");
 
-      // 完成安装：标记必须写在数据库里
-      await app.markInstalled();
-      eq(await app.installed(), true);
+      const done = await cli.post("/setup/complete", {
+        form: { token, username: "owner", email: "owner@catp.cc", display_name: "站长", password: "Readonly-Pass-2026", password2: "Readonly-Pass-2026", "site.title": "只读站", seed_form: "1", seed_demo: "0" },
+      });
+      eq(done.status, 200, `完成安装应成功（${done.status}）`);
+      has(done.text, "安装完成");
+
       const flag = await app.store.db.get("SELECT `mvalue` FROM `nk_meta` WHERE `mkey` = ?", ["installed"]);
-      eq(flag?.mvalue, "1");
-
-      const anon = new Client((req, res) => dispatch(app, req, res));
-      eq((await anon.get("/")).status, 200);
-      try {
-        await app.db.close();
-      } catch {
-        /* 忽略 */
-      }
+      eq(flag?.mvalue, "1", "安装标记必须落数据库而非配置文件");
+      eq(existsSync(join(ro, "cfg.json")), false, "只读目录不应出现被部分写入的配置文件");
     } finally {
       try {
         chmodSync(ro, 0o700);
@@ -488,8 +484,10 @@ await suite("serverless / 只读文件系统", async () => {
         /* 忽略 */
       }
       rmSync(dir, { recursive: true, force: true });
-      for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];
-      Object.assign(process.env, saved);
+      for (const k of ["NEKOLOG_CONFIG", "NEKOLOG_DATA", "NEKOLOG_DB_URL", "NEKOLOG_DB_DIALECT", "NEKOLOG_DB_TOKEN"]) {
+        if (saved[k] === undefined) delete process.env[k];
+        else process.env[k] = saved[k];
+      }
       globalThis.__NEKOLOG_STALE__ = true;
       delete globalThis.__NEKOLOG_CFG_WRITABLE__;
       delete globalThis.__NEKOLOG_CFG_ERROR__;
@@ -539,4 +537,51 @@ test("资源指纹：读不到 public/ 时也必须随构建内容变化（immut
   ok(src.includes('define: { "process.env.NEKOLOG_BUILD_ID"'), "构建脚本未注入资源指纹");
   ok(src.includes("nh.digest"), "未按静态资源内容计算指纹");
   ok(assets.includes("BUILD_ID || \"0\""), "assets 未回退到构建期指纹");
+});
+
+suite("installer / 无人值守 OOBE", () => {
+  test("NEKOLOG_BOOTSTRAP=1 用环境变量完成安装；密码不合规则整体拒绝", async () => {
+    const { mkdtemp, rm } = await import("node:fs/promises");
+    const { tmpdir } = await import("node:os");
+    const boot = async (pw) => {
+      const dir = await mkdtemp(join(tmpdir(), "nk-boot-"));
+      const db = join(dir, "s.db");
+      const saved = { ...process.env };
+      Object.assign(process.env, {
+        NEKOLOG_DATA: dir,
+        NEKOLOG_CONFIG: join(dir, "cfg.json"),
+        NEKOLOG_DB_URL: db,
+        NEKOLOG_DB_DIALECT: "sqlite",
+        NEKOLOG_BOOTSTRAP: "1",
+        NEKOLOG_SITE_TITLE: "开箱测试",
+        NEKOLOG_ADMIN_USERNAME: "catp",
+        NEKOLOG_ADMIN_EMAIL: "i@catp.cc",
+        NEKOLOG_ADMIN_PASSWORD: pw,
+        NEKOLOG_SEED_DEMO: "0",
+      });
+      globalThis.__NEKOLOG_STALE__ = true;
+      const { createApp } = await import("../src/core/app.js");
+      const app = await createApp({ db: { dialect: "sqlite", path: db } });
+      const cli = new Client((req, res) => dispatch(app, req, res));
+      const r = await cli.get("/setup");
+      const { getApp } = await import("../src/core/app.js");
+      const fresh = await getApp();
+      const out = { status: r.status, location: r.location || "", installed: await fresh.installed(), msg: (r.text.match(/NEKOLOG_BOOTSTRAP=1 但安装未完成：([^<]+)/) || [])[1] || "", title: fresh.settings.get("site.title") };
+      await fresh.db.close?.();
+      for (const k of Object.keys(process.env)) if (k.startsWith("NEKOLOG_")) delete process.env[k];
+      Object.assign(process.env, saved);
+      globalThis.__NEKOLOG_STALE__ = true;
+      await rm(dir, { recursive: true, force: true });
+      return out;
+    };
+    const weak = await boot("dhy110819");
+    eq(weak.status, 200, "不合规则不应跳转");
+    eq(weak.installed, false, "被拒绝时不得标记已安装");
+    has(weak.msg, "至少 10 位", "应说明原因");
+    const okRun = await boot("dhy110819-Neo");
+    eq(okRun.status, 302, "合规应一键完成并跳转后台");
+    has(okRun.location, "installed=1");
+    eq(okRun.installed, true);
+    eq(okRun.title, "开箱测试", "站点名应来自环境变量");
+  });
 });

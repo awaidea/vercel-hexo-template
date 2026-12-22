@@ -43,6 +43,12 @@ npx --yes edgeone@latest makers deploy --anonymous   # 匿名预览，60 分钟�
 | \`NEKOLOG_SECRET\` | 会话与 CSRF 签名密钥；留空则由应用首次启动时生成并写进数据库 |
 | \`NEKOLOG_DATA\` | 只读文件系统上指向 \`/tmp\`；生产请直接把媒体放对象存储 |
 | \`NEKOLOG_MAX_BODY\` | 请求体上限，配合平台限制设置 |
+| \`NEKOLOG_DB_DIALECT\` / \`NEKOLOG_DB_TOKEN\` / \`NEKOLOG_DB_SSL\` | 方言覆盖、libSQL 令牌、强制 TLS |
+| \`NEKOLOG_BOOTSTRAP\` | 置 \`1\` 时 OOBE 不出现表单，直接用下述变量完成安装并跳转后台 |
+| \`NEKOLOG_SITE_TITLE\` / \`NEKOLOG_SITE_SUBTITLE\` / \`NEKOLOG_SITE_URL\` / \`NEKOLOG_SITE_LANGUAGE\` | 站点信息预填（无人值守时即最终值） |
+| \`NEKOLOG_ADMIN_USERNAME\` / \`NEKOLOG_ADMIN_EMAIL\` / \`NEKOLOG_ADMIN_NAME\` / \`NEKOLOG_ADMIN_PASSWORD\` | 管理员账号；密码仍受强度规则约束（≥10 位、不等于登录名、非常见弱口令） |
+| \`NEKOLOG_SEED_DEMO\` | 置 \`0\` 跳过示例文章/分类/说说，得到完全空白的站点 |
+| \`NEKOLOG_S3_*\` / \`NEON_*\` / \`R2_*\` / \`AWS_*\` | 平台托管对象存储自动接入，上传不依赖可写磁盘 |
 
 \`edgeone.json\` 要点（已用官方 CLI 校验通过）：\`installCommand: "npm install"\`（**不能加 \`--omit=dev\`**：构建期需要 esbuild）、\`buildCommand: "npm run build:serverless"\`、\`outputDirectory: "dist"\`、\`nodeVersion: "22.21.1"\`、新版字段 \`cloudFunctions.regions.{mainland,overseas}\` 与 \`maxDuration\`、以及把动态加载的驱动列入 \`externalNodeModules\`。
 
@@ -88,12 +94,12 @@ npm run export            # 导出到 dist/，或 node scripts/export-static.js 
 npm i && npm run dev      # http://localhost:3000
 \`\`\`
 
-首次访问会跳到 \`/setup\` 安装向导。SQLite 走 Node 内置 \`node:sqlite\`，零原生依赖。
+首次访问会跳到 \`/setup\` OOBE（开箱引导）：数据库**不在表单里填**，只读环境变量；OOBE 只做自检与一次性的站点/账号提交。SQLite 走 Node 内置 \`node:sqlite\`，零原生依赖。
 
 ## 备份与迁移
 
 后台 → 工具 → 导出：全量 JSON（含设置、文章、评论、媒体索引）与 Hexo 兼容的 Markdown 打包。
-数据库自身迁移只需换 \`NEKOLOG_DB_URL\` 再执行 \`/setup?step=2\` 测试连接，表结构会自动创建（当前 schema v1）。\`,
+数据库自身迁移只需换 \`NEKOLOG_DB_URL\` 再执行 \`/setup/recheck\` 测试连接，表结构会自动创建（当前 schema v1）。\`,
   },
   {
     id: "data",

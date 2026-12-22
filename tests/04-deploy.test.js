@@ -234,7 +234,7 @@ suite("runtime / 真实 HTTP 服务", () => {
     try {
       const setup = await fetch(`${base}/setup`);
       eq(setup.status, 200);
-      has(await setup.text(), "环境检查");
+      has(await setup.text(), "环境自检");
       const api = await fetch(`${base}/api/v1/site`);
       eq(api.status, 503);
       const css = await fetch(`${base}/_nk/site.css`);

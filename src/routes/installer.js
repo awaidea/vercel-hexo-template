@@ -9,128 +9,114 @@ import { createDb, dialectOf, migrate } from "../core/db.js";
 import { Store } from "../core/models.js";
 import { hashPassword, uid } from "../core/util.js";
 import { iso } from "../core/util.js";
-import { installPage } from "../views/installer.js";
-import { readConfigFile, writeConfigFile, configWritable, isServerless } from "../core/app.js";
+import { oobePage } from "../views/oobe.js";
+import { readConfigFile, writeConfigFile, configWritable, isServerless, dbConfigFromEnv } from "../core/app.js";
 
 const DRAFT_KEY = "install_draft";
+const DB_ENV_ORDER = ["NEKOLOG_DB_URL", "DATABASE_URL", "POSTGRES_URL", "PRISMA_DATABASE_URL", "SUPABASE_DB_URL", "TIDB_URL", "MYSQL_URL", "TURSO_DATABASE_URL"];
 
 export function registerInstaller(app) {
   const setupToken = ensureSetupToken();
-  const draft = () => readConfigFile()[DRAFT_KEY] || {};
-  const saveDraft = (patch) => writeConfigFile({ [DRAFT_KEY]: { ...draft(), ...patch } });
-  const clearDraft = () => writeConfigFile({ [DRAFT_KEY]: undefined });
 
-  app.router.get("/setup", async (c) => {
-    const installed = await app.installed();
-    if (installed && !c.state.user) return c.html(app.renderError(404, "页面不存在", c), 404);
-    const step = Number(c.query.step) || (installed ? 5 : nextStep(app));
-    c.html(
-      installPage({
-        step: clampStep(step),
-        app,
-        data: { ...draft(), ...siteDraft(app) },
-        env: await envReport(app),
-        token: setupToken,
-        ro: !configWritable(),
-      })
-    );
-  });
-
-  app.router.post("/setup", async (c) => {
-    const installed = await app.installed();
-    if (installed && !c.state.user) return c.html(app.renderError(404, "页面不存在", c), 404);
-    if (String(c.body?.token || "") !== setupToken && !c.state.user) {
-      return c.html(installPage({ step: 1, app, env: await envReport(app), token: setupToken, error: "安装令牌不匹配，请重新打开 /setup", data: draft() }), 403);
+  /** 只报告“从哪个环境变量读到了库”，绝不显示口令 */
+  const dbEnvSource = () => {
+    for (const k of DB_ENV_ORDER) {
+      const v = String(process.env[k] || "").trim();
+      if (v) return { source: k, url: v };
     }
-    const action = String(c.body?.action || "next");
+    const cfg = readConfigFile();
+    if (cfg.db && (cfg.db.url || cfg.db.path)) return { source: "config", url: cfg.db.url || "", path: cfg.db.path };
+    return { source: "" };
+  };
 
-    /* 步骤 1 -> 2 */
-    if (action === "next") return c.redirect("/setup?step=2", 302);
-    if (action === "site") return c.redirect("/setup?step=3", 302);
-    if (action === "admin") return c.redirect("/setup?step=4", 302);
+  const viewEnv = async (target) => {
+    const e = await envReport(target || app);
+    e.token = setupToken;
+    const src = dbEnvSource();
+    let cfg = null;
+    try {
+      cfg = dbConfigFromEnv();
+    } catch {
+      cfg = null;
+    }
+    e.db = { ...(e.db || {}), ...src, dialect: cfg?.dialect || src.dialect || "", path: cfg?.path || src.path || "" };
+    try {
+      e.adminPath = (target || app).settings.get("security.admin_path") || "admin";
+    } catch {
+      e.adminPath = "admin";
+    }
+    return e;
+  };
 
-    /* 步骤 2：数据库 */
-    const dialect = String(c.body.dialect || "sqlite");
-    const url = String(c.body.url || "").trim();
-    const dbToken = String(c.body.token_db || "").trim();
-    if (action === "test") {
-      const r = await tryConnect(dialect, url, dbToken);
-      saveDraft({ dialect, url, token_db: dbToken });
-      // 只读文件系统（Vercel / Makers）：连接串只能来自环境变量，写盘会静默失败
-      if (!configWritable()) {
-        const note = isServerless()
-          ? "当前运行环境的文件系统只读，配置无法落盘：请把连接串写到平台环境变量 NEKOLOG_DB_URL（Neon 可复用自动注入的 POSTGRES_URL）。"
-          : `配置文件不可写（${globalThis.__NEKOLOG_CFG_ERROR__ || "EACCES"}）：请改用环境变量 NEKOLOG_DB_URL，或给 ${process.env.NEKOLOG_CONFIG || "data/nekolog.config.json"} 写权限。`;
-        return c.html(
-          installPage({
-            step: 2,
-            app,
-            data: { ...draft(), dialect, url },
-            env: await envReport(app),
-            token: setupToken,
-            ...(r.ok ? { ok: `${r.detail}；${note}` } : { error: `连接失败：${r.detail}` }),
-          }),
-          r.ok ? 200 : 400
-        );
+  /** 表单/环境预填值：环境变量优先，其次已存在的设置 */
+  const model = () => {
+    const g = (k, d = "") => {
+      try {
+        return app.settings.get(k) || d;
+      } catch {
+        return d;
       }
-      return c.html(
-        installPage({
-          step: 2,
-          app,
-          data: { ...draft(), dialect, url },
-          env: await envReport(app),
-          token: setupToken,
-          ...(r.ok ? { ok: `连接成功：${r.detail}` } : { error: `连接失败：${r.detail}` }),
-        }),
-        r.ok ? 200 : 400
-      );
-    }
-    if (dialect !== "sqlite" && !url) {
-      return c.html(installPage({ step: 2, app, data: { ...draft(), dialect }, error: "该方言需要填写连接串", token: setupToken, env: await envReport(app) }), 400);
-    }
-    const probe = await tryConnect(dialect, url, dbToken);
-    if (!probe.ok) {
-      return c.html(installPage({ step: 2, app, data: { ...draft(), dialect, url }, error: `连接失败：${probe.detail}`, token: setupToken, env: await envReport(app) }), 400);
-    }
-    saveDraft({ dialect, url, token_db: dbToken });
-    writeConfigFile({ db: { dialect, url: dialect === "sqlite" ? "" : url, path: dialect === "sqlite" ? url || "./data/nekolog.db" : "" } });
-    invalidate();
-    return c.redirect("/setup?step=3", 302);
-  });
+    };
+    const db = dbEnvSource();
+    const localOk = !db.source && configWritable() && !isServerless();
+    return {
+      "site.title": process.env.NEKOLOG_SITE_TITLE || g("site.title", ""),
+      "site.subtitle": process.env.NEKOLOG_SITE_SUBTITLE || g("site.subtitle", ""),
+      "site.url": process.env.NEKOLOG_SITE_URL || g("site.url", ""),
+      "site.language": process.env.NEKOLOG_SITE_LANGUAGE || g("site.language", "zh-CN"),
+      username: process.env.NEKOLOG_ADMIN_USERNAME || "",
+      display_name: process.env.NEKOLOG_ADMIN_NAME || "",
+      email: process.env.NEKOLOG_ADMIN_EMAIL || "",
+      seed_demo: process.env.NEKOLOG_SEED_DEMO === "0" ? "0" : "1",
+      localOnly: localOk,
+      dbPath: resolve(process.env.NEKOLOG_DATA || resolve(process.cwd(), "data"), "nekolog.db"),
+    };
+  };
 
-  /* 步骤 3：站点信息 */
-  app.router.post("/setup/site", async (c) => {
-    const patch = {};
-    for (const key of ["site.title", "site.subtitle", "site.url", "site.language", "site.timezone"]) {
-      if (c.body?.[key] !== undefined) patch[key] = c.body[key];
+  /**
+   * 已安装时的门禁：匿名一律 404（不暴露后台入口），登录者看到「已安装」页。
+   * 返回值必须让调用方立刻 return，否则后续渲染会覆盖已经写出的状态码。
+   */
+  const notInstalled = async (c) => {
+    if (!(await app.installed())) return false;
+    if (!c.state.user) {
+      c.html(app.renderError(404, "页面不存在", c), 404);
+      return "closed";
     }
-    if (!String(patch["site.title"] || "").trim()) {
-      return c.html(installPage({ step: 3, app, data: { ...draft(), ...patch }, error: "站点名称不能为空", token: setupToken, env: await envReport(app) }), 400);
+    return "done";
+  };
+
+  const show = async (c, step, extra = {}) => {
+    const env = await viewEnv(extra.target || app);
+    c.html(oobePage({ step, model: { ...model(), ...(extra.model || {}) }, env, error: extra.error || "", ok: extra.ok || "" }), extra.status || 200);
+  };
+
+  /* 校验并创建：表单提交与环境无人值守两条路共用 */
+  async function runInstall(v) {
+    const username = String(v.username || "").trim().toLowerCase();
+    const email = String(v.email || "").trim();
+    const password = String(v.password || "");
+    const bad = (m) => Object.assign(new Error(m), { setup: true });
+    if (!/^[a-z0-9_.-]{3,32}$/.test(username)) return bad("登录名需为 3-32 位小写字母、数字、点、下划线或短横线");
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return bad("邮箱格式不正确");
+    if (password.length < 10) return bad("密码至少 10 位");
+    if (String(v.password2 ?? password) !== password) return bad("两次输入的密码不一致");
+    if (password === "nekolog12345" || password.toLowerCase() === username || /^(.)\1{5,}$/.test(password)) return bad("密码过于简单，请更换");
+
+    // 需要落本地库时，先把配置写到 config 文件再重建实例
+    if (v.use_local) {
+      const path = model().dbPath;
+      writeConfigFile({ db: { dialect: "sqlite", url: "", path } });
+      invalidate();
     }
-    saveDraft(patch);
-    const fresh = await getAppNow();
-    if (!fresh) return c.html(installPage({ step: 3, app, data: draft(), error: "请先在上一步完成数据库配置", token: setupToken, env: await envReport(app) }), 400);
-    for (const [k, v] of Object.entries(patch)) await fresh.settings.set(k, v).catch(() => {});
-    return c.redirect("/setup?step=4", 302);
-  });
-
-  /* 步骤 4：管理员 + 收尾 */
-  app.router.post("/setup/admin", async (c) => {
-    const username = String(c.body?.username || "").trim().toLowerCase();
-    const email = String(c.body?.email || "").trim();
-    const password = String(c.body?.password || "");
-    const password2 = String(c.body?.password2 || "");
-    const fail = async (msg, step = 4) =>
-      c.html(installPage({ step, app, data: { ...draft(), username, email, display_name: c.body?.display_name }, error: msg, token: setupToken, env: await envReport(app) }), 400);
-
-    if (!/^[a-z0-9_.-]{3,32}$/.test(username)) return fail("登录名需为 3-32 位小写字母、数字、点、下划线或短横线");
-    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return fail("邮箱格式不正确");
-    if (password.length < 10) return fail("密码至少 10 位");
-    if (password !== password2) return fail("两次输入的密码不一致");
-    if (password === "nekolog12345" || password.toLowerCase() === username) return fail("密码过于简单，请更换");
-
     const target = await getAppNow();
-    if (!target) return fail("数据库尚未初始化，请返回上一步", 2);
+    if (!target) return bad("数据库不可用：请检查平台环境变量里的连接串，或点「重新自检」");
+
+    try {
+      await target.migrate?.();
+    } catch {
+      /* 构造实例时已迁移，失败交由下面的写入报错 */
+    }
 
     const store = target.store;
     const existing = await store.users.findOne({ username });
@@ -143,7 +129,7 @@ export function registerInstaller(app) {
         username,
         email,
         password: await hashPassword(password),
-        display_name: String(c.body?.display_name || username).slice(0, 40),
+        display_name: String(v.display_name || username).slice(0, 40),
         avatar: "",
         bio: "",
         role: "owner",
@@ -154,39 +140,99 @@ export function registerInstaller(app) {
         last_login: "",
       });
     }
-    if (!target.settings.get("security.session_secret")) {
-      await target.settings.set("security.session_secret", uid(48));
-    }
-    if (!target.settings.get("site.author")) await target.settings.set("site.author", String(c.body?.display_name || username));
-    if (!target.settings.get("site.url") && draft()["site.url"]) await target.settings.set("site.url", draft()["site.url"]);
 
-    // 示例内容可选：空白站点用 seed_demo=0（或环境变量 NEKOLOG_SEED_DEMO=0）跳过，
-    // 否则装完就会出现三篇演示文章、示例分类与说说。
-    // 未勾选的 checkbox 不会出现在提交数据里，因此用 seed_form 标记区分
-    // 「表单里被取消勾选」与「非浏览器调用（走 env 默认）」。
-    const wantSeed = c.body?.seed_form !== undefined
-      ? String(c.body.seed_demo ?? "") === "1"
-      : process.env.NEKOLOG_SEED_DEMO !== "0";
-    if (wantSeed) {
-      await seedContent(target, { username, display_name: String(c.body?.display_name || username), email });
+    for (const [key, val] of [
+      ["site.title", String(v["site.title"] || "").trim()],
+      ["site.subtitle", String(v["site.subtitle"] || "").trim()],
+      ["site.url", String(v["site.url"] || "").trim()],
+      ["site.language", String(v["site.language"] || "zh-CN")],
+      ["site.author", String(v.display_name || username)],
+    ]) {
+      if (val) await target.settings.set(key, val).catch(() => {});
     }
+    if (!target.settings.get("security.session_secret")) await target.settings.set("security.session_secret", uid(48));
+
+    const wantSeed = v.seed_form !== undefined ? String(v.seed_demo ?? "") === "1" : process.env.NEKOLOG_SEED_DEMO !== "0";
+    if (wantSeed) await seedContent(target, { username, display_name: String(v.display_name || username), email });
+
     await target.markInstalled();
-    writeConfigFile({ installed: true, [DRAFT_KEY]: undefined });
+    writeConfigFile({ installed: true });
     seedGitignore();
     invalidate();
+    const fresh = (await getAppNow()) || target;
+    return { ok: true, target: fresh, id };
+  }
 
-    const done = (await getAppNow()) || app;
-    if (done.auth) done.auth.issue(c.res, { id, role: "owner", pwd_version: 0 }, { host: c.host });
-    c.html(
-      installPage({
-        step: 5,
-        app: done || app,
-        data: { title: (done || app).settings.get("site.title"), dialect: readConfigFile().db?.dialect || "sqlite", admin_path: (done || app).settings.get("security.admin_path") },
-        env: await envReport(done || app),
-        token: setupToken,
-        ok: "安装完成，已为你登录。",
-      })
-    );
+  app.router.get("/setup", async (c) => {
+    const gate = await notInstalled(c);
+    if (gate === "done") return show(c, 3, { ok: "站点已安装。" });
+    if (gate === "closed") return;
+
+    // 无人值守：NEKOLOG_BOOTSTRAP=1 时不出现表单，直接用环境变量完成
+    if (String(process.env.NEKOLOG_BOOTSTRAP || "") === "1") {
+      const m = model();
+      const r = await runInstall({
+        ...m,
+        password: process.env.NEKOLOG_ADMIN_PASSWORD || "",
+        password2: process.env.NEKOLOG_ADMIN_PASSWORD || "",
+        use_local: !dbEnvSource().source && m.localOnly,
+      }).catch((err) => ({ err }));
+      if (r && r.ok) {
+        r.target.auth.issue(c.res, { id: r.id, role: "owner", pwd_version: 0 }, { host: c.host });
+        return c.redirect(`/${String(process.env.NEKOLOG_ADMIN_PATH || r.target.settings.get("security.admin_path") || "admin").replace(/^[\/]+|[\/]+$/g, "")}?installed=1`, 302);
+      }
+      const msg = r && r.err ? String(r.err.message || r.err) : r && r.message ? String(r.message) : "环境变量不完整，无法无人值守完成";
+      return show(c, 1, { error: `NEKOLOG_BOOTSTRAP=1 但安装未完成：${msg}` });
+    }
+    return show(c, 1);
+  });
+
+  app.router.post("/setup/recheck", async (c) => {
+    const gate = await notInstalled(c);
+    if (gate === "done") return show(c, 3);
+    if (gate === "closed") return;
+    if (String(c.body?.token || "") !== setupToken) return show(c, 1, { error: "安装令牌不匹配，请重新打开 /setup", status: 403 });
+    const env = await viewEnv(app);
+    const db = env.db || {};
+    if (!db.source) return show(c, 1, { error: "仍未检测到数据库环境变量。请在平台设置 NEKOLOG_DB_URL（或选择本地 SQLite）后重新自检。", status: 400 });
+    let cfg = null;
+    try {
+      cfg = dbConfigFromEnv();
+    } catch {
+      cfg = null;
+    }
+    const probe = cfg ? await tryConnect(cfg.dialect, cfg.url || cfg.path || "", cfg.authToken || "") : { ok: false, detail: "无法解析数据库配置" };
+    if (!probe.ok) return show(c, 1, { error: `数据库连不上：${probe.detail}`, status: 400 });
+    return show(c, 1, { ok: `${probe.detail} · 来源 ${db.source}` });
+  });
+
+  app.router.post("/setup/step2", async (c) => {
+    const gate = await notInstalled(c);
+    if (gate === "done") return show(c, 3);
+    if (gate === "closed") return;
+    if (String(c.body?.token || "") !== setupToken) return show(c, 1, { error: "安装令牌不匹配，请重新打开 /setup", status: 403 });
+    const db = dbEnvSource();
+    if (!db.source && !model().localOnly) return show(c, 1, { error: "缺少数据库配置：请设置 NEKOLOG_DB_URL 等环境变量，或返回上一步选择本地 SQLite。", status: 400 });
+    return show(c, 2);
+  });
+
+  app.router.post("/setup/complete", async (c) => {
+    const gate = await notInstalled(c);
+    if (gate === "done") return show(c, 3);
+    if (gate === "closed") return;
+    if (String(c.body?.token || "") !== setupToken) return show(c, 1, { error: "安装令牌不匹配，请重新打开 /setup", status: 403 });
+
+    const db = dbEnvSource();
+    const useLocal = !db.source && model().localOnly && String(c.body?.use_local || "") === "1";
+    if (!db.source && !useLocal) return show(c, 1, { error: "缺少数据库配置：OOBE 不接收连接串，请通过环境变量提供（NEKOLOG_DB_URL / POSTGRES_URL / TIDB_URL …），或选择本地 SQLite。", status: 400 });
+
+    const r = await runInstall({ ...c.body, use_local: useLocal }).catch((err) => ({ err }));
+    if (!r || !r.ok) {
+      const msg = r && r.err ? String(r.err.message || r.err) : r && r.message ? String(r.message) : r && r.setup ? String(r) : "安装未完成";
+      return show(c, 2, { error: msg, model: { ...(c.body || {}), seed_demo: String(c.body?.seed_demo ?? "") === "1" ? "1" : "0" }, status: 400 });
+    }
+    r.target.auth.issue(c.res, { id: r.id, role: "owner", pwd_version: 0 }, { host: c.host });
+    return show(c, 3, { ok: "安装完成，已为你登录。", target: r.target });
   });
 }
 

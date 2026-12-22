@@ -87,102 +87,120 @@ suite("http / 安装门禁", () => {
       eq(api.json.error, "not_installed");
       const setup = await cli.get("/setup");
       eq(setup.status, 200);
-      has(setup.text, "环境检查");
+      has(setup.text, "环境自检", "OOBE 首屏应是环境自检");
+      notHas(setup.text, 'name="url"', "OOBE 不应再提供连接串输入（数据库来自环境变量）");
+      notHas(setup.text, 'name="dialect"', "OOBE 不应再提供方言选择");
+      has(setup.text, "NEKOLOG_DB_URL", "OOBE 应告知用哪个环境变量提供连接串");
       ok((await cli.get("/_nk/site.css")).status === 200, "安装期也应能取到静态资源");
     } finally {
       await dispose(app);
     }
   });
 
-  test("向导全流程：环境 -> 数据库 -> 站点 -> 管理员 -> 种子内容", async () => {
-    const app = await makeApp("wizard");
+  test("OOBE 全流程：环境自检 → 站点与管理员一次提交 → 播种", async () => {
+    const app = await makeApp("oobe");
     const cli = new Client((req, res) => dispatch(app, req, res));
     try {
       const first = await cli.get("/setup");
       eq(first.status, 200);
       const token = (first.text.match(/name="token" value="([^"]+)"/) || [])[1];
-      ok(token, "向导应带一次性安装令牌");
+      ok(token, "OOBE 应带一次性安装令牌");
 
-      eq((await cli.post("/setup", { form: { token, action: "next" } })).status, 302);
+      eq((await cli.post("/setup/step2", { form: { token: "错误令牌" } })).status, 403, "令牌不符必须拒绝");
+      const re = await cli.post("/setup/recheck", { form: { token } });
+      eq(re.status, 400, "没有可用数据库时应拒绝继续");
+      has(re.text, "NEKOLOG_DB_URL", "应指明该设置哪个环境变量");
 
-      const bad = await cli.post("/setup", { form: { token: "错误令牌", action: "next" } });
-      eq(bad.status, 403, "令牌不符必须拒绝");
+      const step2 = await cli.post("/setup/step2", { form: { token } });
+      eq(step2.status, 200);
+      has(step2.text, 'name="site.title"');
+      has(step2.text, 'name="seed_demo"', "示例内容开关应在 OOBE 内");
 
-      const test1 = await cli.post("/setup", { form: { token, action: "test", dialect: "sqlite", url: app.cfg.path } });
-      eq(test1.status, 200);
-      has(test1.text, "连接成功");
+      const badMail = await cli.post("/setup/complete", { form: { token, username: "admin", email: "nope", password: "NekoLog2026!", password2: "NekoLog2026!", "site.title": "猫窝", use_local: "1" } });
+      eq(badMail.status, 400, "邮箱非法应拒绝");
+      const shortPw = await cli.post("/setup/complete", { form: { token, username: "admin", email: "a@b.co", password: "123456789", password2: "123456789", "site.title": "猫窝", use_local: "1" } });
+      eq(shortPw.status, 400, "密码至少 10 位");
+      const mismatch = await cli.post("/setup/complete", { form: { token, username: "admin", email: "a@b.co", password: "NekoLog2026!", password2: "NekoLog2027!", "site.title": "猫窝", use_local: "1" } });
+      eq(mismatch.status, 400, "两次密码不一致应拒绝");
 
-      const noUrl = await cli.post("/setup", { form: { token, action: "save", dialect: "pg", url: "" } });
-      eq(noUrl.status, 400);
-      has(noUrl.text, "需要填写连接串");
-
-      const save = await cli.post("/setup", { form: { token, action: "save", dialect: "sqlite", url: app.cfg.path } });
-      eq(save.status, 302);
-      eq(save.location, "/setup?step=3");
-
-      const empty = await cli.post("/setup/site", { form: { token, "site.title": "" } });
-      eq(empty.status, 400);
-
-      const site = await cli.post("/setup/site", {
-        form: { token, "site.title": "猫窝", "site.subtitle": "欢迎来到猫窝", "site.url": "https://blog.catp.cc", "site.language": "zh-CN", "site.timezone": "8" },
+      const done = await cli.post("/setup/complete", {
+        form: { token, username: "admin", display_name: "猫主", email: "a@b.co", password: "NekoLog2026!", password2: "NekoLog2026!", "site.title": "猫窝", "site.subtitle": "欢迎来到猫窝", "site.url": "https://cat.example", seed_form: "1", seed_demo: "1", use_local: "1" },
       });
-      eq(site.status, 302);
-      eq(site.location, "/setup?step=4");
-
-      const pw = await cli.post("/setup/admin", { form: { token, username: "admin", email: "a@b.co", password: "short", password2: "short" } });
-      eq(pw.status, 400, "短密码必须被拒");
-      const mismatch = await cli.post("/setup/admin", { form: { token, username: "admin", email: "a@b.co", password: "longenoughpw", password2: "longenoughpw2" } });
-      eq(mismatch.status, 400);
-
-      const done = await cli.post("/setup/admin", {
-        form: { token, username: "Admin", display_name: "猫主", email: "a@b.co", password: "Long-Enough-Pw-9", password2: "Long-Enough-Pw-9" },
-      });
-      eq(done.status, 200, "向导最后一步应完成");
+      eq(done.status, 200, "一次提交即完成安装");
       has(done.text, "安装完成");
       const flag = await app.store.db.get("SELECT `mvalue` FROM `nk_meta` WHERE `mkey` = ?", ["installed"]);
       eq(flag?.mvalue, "1", "应在库中标记安装完成");
-      eq(await app.installed(), true, "门禁应感知到已安装");
 
-      // 向导完成后应用实例会按新配置重建（与真实入口一致）；沿用 Cookie 验证自动登录
       const { getApp } = await import("../src/core/app.js");
       const fresh = await getApp();
       const cli2 = new Client((req, res) => dispatch(fresh, req, res));
       cli2.cookies = new Map(cli.cookies);
       app._fresh = fresh;
       const dash = await cli2.get("/admin");
-      eq(dash.status, 200, `安装完成后应处于登录态（${dash.status} → ${dash.location || "页面"}）`);
+      eq(dash.status, 200, `安装完成后应处于登录态（${dash.status} → ${dash.location || ""}）`);
       ok(await app.store.posts.findOne({ slug: "nekolog-hello" }), "应播种欢迎文章");
       ok(await app.store.posts.findOne({ slug: "about" }), "应播种关于页面");
-      const noteRow = await app.store.db.get("SELECT COUNT(*) AS n FROM `nk_notes`");
-      eq(Number(noteRow?.n || 0) >= 1, true, "应播种一条示例说说");
       const nav = (app._fresh || app).settings.get("layout.nav");
       ok(Array.isArray(nav) && nav.length >= 5, "默认导航应被初始化");
+      eq((fresh || app).settings.get("site.title"), "猫窝", "站点名称应来自 OOBE 提交");
 
-      // 已安装后，匿名访客不得再访问向导；登录者仍可进入
       const anon = new Client((req, res) => dispatch(app, req, res));
-      eq((await anon.get("/setup")).status, 404, "安装完成后向导应对匿名关闭");
-      eq((await anon.get("/")).status, 200, "安装完成后首页应可访问");
+      eq((await anon.get("/setup")).status, 404, "安装完成后 OOBE 应对匿名关闭");
+      eq((await anon.get("/")).status, 200);
       const anonAdmin = await anon.get("/admin");
-      eq(anonAdmin.status, 302, "后台仍需登录");
+      eq(anonAdmin.status, 302);
       has(anonAdmin.location, "/admin/login");
     } finally {
       await dispose(app);
     }
   });
 
-  test("配置写盘位置受 NEKOLOG_CONFIG 控制且不包含明文口令", async () => {
+  test("OOBE 无人值守：NEKOLOG_BOOTSTRAP=1 全自动完成", async () => {
+    const app = await makeApp("oobe-boot");
+    const cli = new Client((req, res) => dispatch(app, req, res));
+    const saved = { ...process.env };
+    try {
+      process.env.NEKOLOG_BOOTSTRAP = "1";
+      process.env.NEKOLOG_SITE_TITLE = "静默猫窝";
+      process.env.NEKOLOG_ADMIN_USERNAME = "silent";
+      process.env.NEKOLOG_ADMIN_EMAIL = "s@b.co";
+      process.env.NEKOLOG_ADMIN_PASSWORD = "Silent-Entry-2026";
+      process.env.NEKOLOG_SEED_DEMO = "0";
+      const r = await cli.get("/setup");
+      eq(r.status, 302, "无人值守应直接跳转后台");
+      has(r.location || "", "installed=1");
+      eq(await app.installed(), true, "应已标记安装");
+      const { getApp } = await import("../src/core/app.js");
+      const fresh = await getApp();
+      eq(await fresh.installed(), true, "应已安装");
+      eq(fresh.settings.get("site.title"), "静默猫窝");
+      const owner = await fresh.store.users.findOne({ username: "silent" });
+      ok(owner && owner.role === "owner", "应按环境变量建 owner");
+      eq(Number((await fresh.store.db.get("SELECT COUNT(*) AS n FROM `nk_posts`"))?.n || 0), 0, "SEED_DEMO=0 不应有示例内容");
+    } finally {
+      Object.keys(process.env).forEach((k) => { if (k.startsWith("NEKOLOG_") && !(k in saved)) delete process.env[k]; });
+      Object.assign(process.env, saved);
+      await dispose(app);
+    }
+  });
+
+  test("OOBE 完成后配置里不落连接串与口令", async () => {
     const app = await makeApp("cfgfile");
     const cli = new Client((req, res) => dispatch(app, req, res));
     try {
       const first = await cli.get("/setup");
       const token = (first.text.match(/name="token" value="([^"]+)"/) || [])[1];
-      await cli.post("/setup", { form: { token, action: "save", dialect: "sqlite", url: app.cfg.path } });
+      await cli.post("/setup/step2", { form: { token } });
+      const done = await cli.post("/setup/complete", { form: { token, username: "admin", email: "a@b.co", password: "NekoLog2026!", password2: "NekoLog2026!", "site.title": "猫窝", seed_form: "1", seed_demo: "1", use_local: "1" } });
+      eq(done.status, 200);
       const { readFileSync } = await import("node:fs");
       const raw = readFileSync(app._configPath, "utf8");
       const cfg = JSON.parse(raw);
-      eq(cfg.db.dialect, "sqlite");
-      notHas(JSON.stringify(cfg), app.settings.get("security.session_secret") || "__none__");
-      notHas(raw, ADMIN ? "password" : "x", "配置文件不得含口令字段");
+      eq(cfg.installed, true, "安装标记应落盘");
+      notHas(raw, "postgres://", "配置文件不得复制连接串");
+      notHas(raw, "neondb_owner", "配置文件不得含数据库账号");
+      notHas(raw, "NekoLog2026!", "配置文件不得含口令");
+      notHas(raw, app.settings.get("security.session_secret") || "__none__", "配置文件不得含会话密钥");
     } finally {
       await dispose(app);
     }
@@ -1417,14 +1435,12 @@ suite("http / 空白安装", () => {
       const first = await cli.get("/setup");
       const token = (first.body.toString().match(/name="token" value="([^"]+)"/) || [])[1];
       const pw = "NekoBlank-2026";
-      await cli.post("/setup", { form: { token, action: "next" } });
-      await cli.post("/setup", { form: { token, action: "save", dialect: "sqlite", url: app.cfg.path } });
-      await cli.post("/setup/site", { form: { token, "site.title": "空白站", "site.subtitle": "", "site.url": "" } });
-      const page = await cli.get("/setup?step=4");
-      has(page.body.toString(), 'name="seed_form"', "第 4 步应有示例内容开关");
-      has(page.body.toString(), 'name="seed_demo"', "开关字段应随表单提交");
-      const done = await cli.post("/setup/admin", {
-        form: { token, username: "owner", display_name: "站长", email: "o@b.co", password: pw, password2: pw, seed_form: "1" },
+      const step2 = await cli.post("/setup/step2", { form: { token } });
+      has(step2.text, 'name="seed_form"', "OOBE 表单应带示例内容标记字段");
+      has(step2.text, 'name="seed_demo"', "checkbox 应随表单提交");
+      notHas(step2.text, 'name="url"', "OOBE 不得再收集连接串");
+      const done = await cli.post("/setup/complete", {
+        form: { token, username: "owner", display_name: "站长", email: "o@b.co", password: pw, password2: pw, "site.title": "空白站", seed_form: "1", seed_demo: "0", use_local: "1" },
       });
       eq(done.status, 200, "安装应完成");
       const flag = await app.store.db.get("SELECT `mvalue` FROM `nk_meta` WHERE `mkey` = ?", ["installed"]);
@@ -1448,16 +1464,38 @@ suite("http / 空白安装", () => {
     process.env.NEKOLOG_SEED_DEMO = "0";
     try {
       const token = ((await cli.get("/setup")).body.toString().match(/name="token" value="([^"]+)"/) || [])[1];
-      await cli.post("/setup", { form: { token, action: "next" } });
-      await cli.post("/setup", { form: { token, action: "save", dialect: "sqlite", url: app.cfg.path } });
-      await cli.post("/setup/site", { form: { token, "site.title": "静默装站" } });
+      await cli.post("/setup/step2", { form: { token } });
       const pw = "Silent-Install-2026";
-      const done = await cli.post("/setup/admin", { form: { token, username: "silent", display_name: "站长", email: "s@b.co", password: pw, password2: pw } });
+      const done = await cli.post("/setup/complete", { form: { token, username: "silent", display_name: "站长", email: "s@b.co", password: pw, password2: pw, "site.title": "静默装站", seed_form: "0", use_local: "1" } });
       eq(done.status, 200);
       eq(Number((await app.store.db.get("SELECT COUNT(*) AS n FROM `nk_posts`"))?.n || 0), 0, "env 关闭后不应有示例文章");
     } finally {
       if (saved === undefined) delete process.env.NEKOLOG_SEED_DEMO;
       else process.env.NEKOLOG_SEED_DEMO = saved;
+      await dispose(app);
+    }
+  });
+});
+
+suite("http / OOBE 自检面板", () => {
+  test("面板应显示环境变量给的方言与掩码串，且不泄露口令", async () => {
+    const app = await makeApp("oobe-panel");
+    const cli = new Client((req, res) => dispatch(app, req, res));
+    const saved = { ...process.env };
+    try {
+      // 只改环境变量，不重建实例：面板读取的是配置解析结果，不应真的连库
+      process.env.NEKOLOG_DB_URL = "postgres://neo_user:S3cr3t-Pw@ep-x.pooler.us-east-2.aws.neon.tech/db?sslmode=require";
+      const page = await cli.get("/setup");
+      has(page.text, "环境自检");
+      has(page.text, "pg", "应显示识别到的方言");
+      has(page.text, "NEKOLOG_DB_URL", "应说明来源变量");
+      notHas(page.text, "S3cr3t-Pw", "面板绝不得渲染口令");
+      notHas(page.text, "neo_user:", "用户名也应掩码");
+      has(page.text, "***", "掩码占位应存在");
+    } finally {
+      Object.keys(process.env).forEach((k) => { if (k.startsWith("NEKOLOG_") && !(k in saved)) delete process.env[k]; });
+      Object.assign(process.env, saved);
+      globalThis.__NEKOLOG_STALE__ = true;
       await dispose(app);
     }
   });

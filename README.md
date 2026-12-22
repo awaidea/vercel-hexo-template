@@ -22,7 +22,7 @@ scripts/smoke.sh [base-url] [_posts目录] # 端到端冒烟：安装→导入�
 scripts/dev-server.sh stop
 ```
 
-首次访问会自动进入 `/setup` 安装向导（环境检查 → 数据库 → 站点信息 → 管理员 → 完成）。安装完成后 `/setup` 对未登录访客关闭。
+首次访问会自动进入 `/setup` 安装向导（环境自检 → 数据库 → 站点信息 → 管理员 → 完成）。安装完成后 `/setup` 对未登录访客关闭。
 
 依赖策略：**运行时零构建、零必需外部依赖**。Markdown 渲染用 `marked`，front-matter 用 `js-yaml`；其余全部可选，按需安装：
 
@@ -165,7 +165,22 @@ migrations/               `npm run db:sql` 导出的各方言建表 SQL
 
 - 评论邮件通知、Telegram/Matrix 同步、订阅推送：尚未实现，接口位置已预留（`ext.comment_bridge`）。
 - 图片直传（预签名 PUT）未实现，大文件受平台请求体限制。
-- 尚未提供 Cloudflare Workers(isolates) 运行时移植：核心依赖 `node:crypto` 的同步接口（scrypt / HMAC）、`node:sqlite` 与 `node:fs`，搬到 Workers 需要把签名与口令散列改为 WebCrypto 异步、数据库换 D1、媒体换 R2 绑定。当前 Workers 场景建议用 Cloudflare 上的 Node 容器/兼容运行时，或按 WindRelease 形态把静态产物放边缘、后端放 Vercel / EdgeOne。
+- 尚未提供 Cloudflare Workers(isolates) 运行时移植：核心依赖 `node:crypto` 的同步接口（scrypt / HMAC）、`node:sqlite` 与 `node:fs`，搬到 Workers 需要把签名与口令散列改为 WebCrypto 异步、数据库换 D1、媒体换 R2 绑定。当前 Workers 场景建议用 Cloudflare 上的 Node 容器/兼容运行时，或按 WindRelease 形态把静态产物放边缘、后端放 Vercel / Ed
+### OOBE 与环境变量（首次运行）
+
+访问 `/setup` 即进入开箱引导：**数据库连接串只在环境变量里给**，OOBE 不再提供输入框。
+
+| 变量 | 用途 |
+| --- | --- |
+| `NEKOLOG_DB_URL` | 连接串（也识别 `DATABASE_URL` / `POSTGRES_URL` / `SUPABASE_DB_URL` / `TIDB_URL` / `MYSQL_URL` / `TURSO_DATABASE_URL`，按此顺序取第一个非空） |
+| `NEKOLOG_DB_DIALECT` / `NEKOLOG_DB_TOKEN` / `NEKOLOG_DB_SSL` | 方言覆盖、libSQL 令牌、强制 TLS |
+| `NEKOLOG_SECRET` | 会话与 CSRF 签名密钥；留空则由应用生成后写入数据库 |
+| `NEKOLOG_S3_*` / `NEON_*` / `R2_*` / `AWS_*` | 平台托管对象存储自动接入（上传不再依赖可写磁盘） |
+| `NEKOLOG_DATA` / `NEKOLOG_CONFIG` | 数据目录与配置文件位置（只读文件系统下配置写入数据库） |
+
+**无人值守**（CI / 一键部署）额外支持：`NEKOLOG_BOOTSTRAP=1`、`NEKOLOG_SITE_TITLE`、`NEKOLOG_SITE_SUBTITLE`、`NEKOLOG_SITE_URL`、`NEKOLOG_ADMIN_USERNAME`、`NEKOLOG_ADMIN_EMAIL`、`NEKOLOG_ADMIN_PASSWORD`、`NEKOLOG_ADMIN_PATH`、`NEKOLOG_SEED_DEMO=0`。带上这些环境变量访问 `/setup` 会直接完成安装并跳转后台；缺项或校验不过则回落到自检页并说明原因。管理员密码沿用同一套强度规则（≥10 位、不等于登录名、非常见弱口令）。
+
+geOne。
 - 前端未做水合框架（无 React/Vue），因此超复杂交互组件需通过「自定义 JS」或外部系统接入。
 - 代码高亮是内置的轻量近似（关键字/字符串/注释），非完整语法树；不做服务端渲染缓存之外的静态化输出。
 - 主题当前内置一套 M3 Expressive（形状尺度取 M3 原值一半），未做第三方主题装载机制。
