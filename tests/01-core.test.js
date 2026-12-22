@@ -455,3 +455,42 @@ function fakeSettings(values) {
     },
   };
 }
+
+suite("theme / mdui token 桥", () => {
+  test("oklch / hex / rgb / hsl 都能转成 r,g,b 三元组", async () => {
+    const { toRgbTriplet, oklchTriplet } = await import("../src/core/theme.js?t=" + Date.now());
+    eq(toRgbTriplet("#6750A4"), "103,80,164");
+    eq(toRgbTriplet("rgb(103 80 164)"), "103,80,164");
+    eq(toRgbTriplet("oklch(0% 0 0)"), "0,0,0");
+    eq(toRgbTriplet("oklch(100% 0 0)"), "255,255,255");
+    eq(toRgbTriplet(""), "0,0,0");
+    eq(/^\d+,\d+,\d+$/.test(oklchTriplet(49.55, 0.1305, 293.71)), true);
+    // 往返一致性：hex → oklch → 三元组 应回到原色（±2）
+    const { hexToOklch } = await import("../src/core/theme.js");
+    for (const hex of ["#6750A4", "#0061A4", "#B3261E", "#1A6C3A"]) {
+      const o = hexToOklch(hex);
+      const back = toRgbTriplet(`oklch(${(o.L * 100).toFixed(2)}% ${o.C.toFixed(4)} ${o.H.toFixed(2)})`).split(",").map(Number);
+      const want = [1, 3, 5].map((k) => parseInt(hex.slice(k, k + 2), 16));
+      eq(back.every((v, i) => Math.abs(v - want[i]) <= 2), true, `${hex} 往返偏差过大：${back} vs ${want}`);
+    }
+  });
+
+  test("桥接变量名必须存在于 mdui 自带的 CSS 里（防止拼错导致主题失效）", async () => {
+    const { mduiBridgeVars } = await import("../src/core/theme.js");
+    const { existsSync, readFileSync } = await import("node:fs");
+    const map = new Map([
+      ["theme.seed", "#0061A4"], ["theme.seed_dark", ""], ["theme.radius", "expressive"],
+      ["theme.radius_scale", "100"], ["theme.motion", "spring"], ["theme.ui_lib", "mdui"],
+    ]);
+    const s = { get: (k) => map.get(k) ?? "", bool: () => false };
+    const vars = mduiBridgeVars(s);
+    const names = [...new Set([...vars.matchAll(/--mdui-[a-z-]+(?=:)/g)].map((m) => m[0]))];
+    ok(names.length > 40, `桥接变量过少：${names.length}`);
+    eq(/--mdui-color-[a-z-]+-light: \d+,\d+,\d+;/.test(vars), true, "颜色必须是 r,g,b 三元组");
+    const cssPath = process.cwd() + "/node_modules/mdui/mdui.css";
+    if (!existsSync(cssPath)) return; // 未安装 mdui（devDependency）时跳过
+    const theirs = readFileSync(cssPath, "utf8");
+    const bad = names.filter((n) => !theirs.includes(n));
+    eq(bad.length, 0, `mdui 不认识这些变量名：${bad.slice(0, 6).join(", ")}`);
+  });
+});

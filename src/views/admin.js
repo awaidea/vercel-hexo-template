@@ -9,6 +9,7 @@ import { icon } from "./icons.js";
 export const ADMIN_CSS = "/_nk/admin.css";
 
 export function adminShell({ c, app, title, section, body, wide = false, tabs = null }) {
+  const uiLib = app.settings.get("theme.ui_lib") === "mdui" && app.assets?.has?.("mdui.js") ? "mdui" : "nekolog";
   const s = app.settings;
   const base = s.get("security.admin_path") || "/admin";
   const user = c.state.user || {};
@@ -16,12 +17,13 @@ export function adminShell({ c, app, title, section, body, wide = false, tabs = 
     (x) => `<a class="nav-item${section === x.id ? " on" : ""}" href="${escAttr(base)}/${x.id === "dashboard" ? "" : x.id}">
       ${icon(x.icon)}<span>${esc(x.label)}</span></a>`
   ).join("");
-  return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
+  return `<!doctype html><html lang="zh-CN"${uiLib === "mdui" ? ` class="${((app.settings.get("theme.mode") || "auto") === "dark" ? "mdui-theme-dark" : (app.settings.get("theme.mode") || "auto") === "auto" ? "mdui-theme-auto" : "mdui-theme-light")}"` : ""}><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
 <title>${esc(title)} · 管理后台</title>
 <link rel="icon" href="${escAttr(s.get("brand.favicon") || "data:,")}">
 <style>${iconVars(s)}</style>
+${uiLib === "mdui" ? `<link rel="stylesheet" href="${asset(app, "mdui.css")}">` : ""}
 <link rel="stylesheet" href="${asset(app, "admin.css")}">
 </head>
 <script>window.__NK_SPRITE__="${spriteHref(app, s)}";</script>
@@ -56,17 +58,20 @@ export function adminShell({ c, app, title, section, body, wide = false, tabs = 
   </div>
 </div>
 <script>window.NK_ADMIN=${JSON.stringify({ base, csrf: c.state.csrf || "", api: "/api/v1", section, sprite: spriteHref(app, s) })};</script>
+${uiLib === "mdui" ? `<script src="${asset(app, "mdui.js")}" type="module"></script>` : ""}
 <script src="${asset(app, "admin.js")}" defer></script>
 </body></html>`;
 }
 
 export function loginPage({ app, error = "", next = "", csrf = "" }) {
+  const uiLib = app.settings.get("theme.ui_lib") === "mdui" && app.assets?.has?.("mdui.js") ? "mdui" : "nekolog";
   const s = app.settings;
-  return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
+  return `<!doctype html><html lang="zh-CN"${uiLib === "mdui" ? ` class="${((app.settings.get("theme.mode") || "auto") === "dark" ? "mdui-theme-dark" : (app.settings.get("theme.mode") || "auto") === "auto" ? "mdui-theme-auto" : "mdui-theme-light")}"` : ""}><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
 <title>登录 · NekoLog</title>
 <style>${iconVars(s)}</style>
+${uiLib === "mdui" ? `<link rel="stylesheet" href="${asset(app, "mdui.css")}">` : ""}
 <link rel="stylesheet" href="${asset(app, "admin.css")}"></head>
 <body class="login">
 <main class="login-card">

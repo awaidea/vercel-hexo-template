@@ -1,7 +1,7 @@
 // NekoLog / routes / assets.js
 // 静态资源：/_nk/* 前端资源（随版本变化）；/uploads/* 本地存储模式的媒体回源。
 
-import { statSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { extname, join, resolve } from "node:path";
@@ -45,6 +45,13 @@ export function registerAssets(app) {
   app.assets = {
     root,
     stamp,
+    has(name) {
+      try {
+        return existsSync(join(root, name));
+      } catch {
+        return false;
+      }
+    },
     syncUrl(name, base = "/_nk/") {
       return `${base}${name}?v=${stamp(name)}`;
     },

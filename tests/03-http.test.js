@@ -1500,3 +1500,42 @@ suite("http / OOBE 自检面板", () => {
     }
   });
 });
+
+suite("http / UI 组件库开关", () => {
+  test("默认 nekolog：页面与主题 CSS 都不应出现 mdui", async () => {
+    const { app, cli } = await installed("uilib-off");
+    try {
+      const page = await cli.get("/");
+      notHas(page.text, "mdui.css", "默认不应加载 mdui 样式");
+      notHas(page.text, "mdui.js", "默认不应加载 mdui 脚本");
+      notHas(app.theme.css(), "--mdui-color-", "默认主题不应产出 mdui 变量");
+    } finally {
+      await dispose(app);
+    }
+  });
+
+  test("切到 mdui：自托管资源、主题令牌与浮层兜底同时生效", async () => {
+    const { app, cli } = await installed("uilib-on");
+    try {
+      await app.settings.set("theme.ui_lib", "mdui");
+      await app.settings.set("theme.seed", "#0061A4");
+      const page = await cli.get("/");
+      has(page.text, "/_nk/mdui.css?v=", "应加载自托管 mdui 样式（带指纹）");
+      has(page.text, 'src="/_nk/mdui.js?v=', "应加载自托管 mdui 脚本");
+      has(page.text, 'type="module"', "mdui 是 ESM，需以 module 加载");
+      has(page.text, 'class="mdui-theme-auto"', "auto 模式应给出 mdui 主题类");
+      notHas(page.text, "unpkg.com", "不得引用任何 mdui CDN");
+      const css = app.theme.css();
+      match(/--mdui-color-primary-[a-z]+: *\d+,\d+,\d+;/, css, "颜色令牌应为 r,g,b 三元组");
+      has(css, "--mdui-shape-corner-large:", "形状令牌应桥接");
+      has(css, "mdui-dialog:not(:defined)", "浮层组件应有未定义兜底");
+      const dark = await cli.get("/? nk=1");
+      void dark;
+      await app.settings.set("theme.mode", "dark");
+      const p2 = await cli.get("/");
+      has(p2.text, 'class="mdui-theme-dark"', "暗色模式应切换 mdui 主题类");
+    } finally {
+      await dispose(app);
+    }
+  });
+});

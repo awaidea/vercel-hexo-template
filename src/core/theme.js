@@ -266,20 +266,146 @@ export function buildThemeCss(s) {
   const panelD = Math.max(glassOpacity * 0.94, 0.74).toFixed(3);
   const veilL = Math.max(glassOpacity, 0.92).toFixed(3);
   const veilD = Math.max(glassOpacity * 0.9, 0.82).toFixed(3);
+  const uiLib = g("theme.ui_lib");
   const css = [
-    `:root {\n  ${block(roles.light)}\n  --nk-panel-a: ${panelL};\n  --nk-veil-a: ${veilL};\n  ${vars.map(([k, v]) => `${k}: ${v};`).join("\n  ")}\n  color-scheme: light;\n}`,
+    `:root {\n  ${block(roles.light)}${uiLib === "mdui" ? `\n  ${mduiBridgeVars(s)}` : ""}\n  --nk-panel-a: ${panelL};\n  --nk-veil-a: ${veilL};\n  ${vars.map(([k, v]) => `${k}: ${v};`).join("\n  ")}\n  color-scheme: light;\n}`,
     `[data-theme="dark"] {\n  ${block(roles.dark)}\n  --nk-panel-a: ${panelD};\n  --nk-veil-a: ${veilD};\n  color-scheme: dark;\n}`,
     `@media (prefers-color-scheme: dark) {\n  :root:not([data-theme="light"]):not([data-theme="dark"]) {\n    ${block(roles.dark).replace(/\n/g, "\n  ")}\n    --nk-panel-a: ${panelD};\n    --nk-veil-a: ${veilD};\n    color-scheme: dark;\n  }\n}`,
   ].join("\n");
-  return css;
+  // 启用 mdui 时追加浮层组件的未定义兜底（变量已并入上面的 :root）
+  return uiLib === "mdui" ? `${css}\n${mduiFloatingGuard()}` : css;
 }
 
-/** 输出给前端 runtime 的配置摘要（仅 public 设置派生） */
+/** mdui 自定义元素注册前的闪烁兜底：只处理浮层类组件，不影响正文可读性与 LCP */
+function mduiFloatingGuard() {
+  return "mdui-dialog:not(:defined), mdui-menu:not(:defined), mdui-navigation-drawer:not(:defined), mdui-snackbar:not(:defined) { visibility: hidden; }";
+}
+
 /** 外部资源统一走 https：站点几乎总是 https 部署，http 图片会被浏览器按混合内容拦截 */
 export function secureUrl(u) {
   return String(u || "").trim().replace(/^http:\/\//i, "https://");
 }
 
+const clamp01 = (x) => Math.min(1, Math.max(0, x));
+const srgbEncode = (u) => Math.round(255 * (u <= 0.0031308 ? 12.92 * u : 1.055 * Math.pow(clamp01(u), 1 / 2.4) - 0.055));
+
+/** OKLCH -> "r,g,b" 三元组（OKLab → LMS′ → 线性 sRGB → gamma） */
+export function oklchTriplet(Lp, C, H) {
+  const L = Lp / 100;
+  const a = Math.cos((H * Math.PI) / 180) * C;
+  const b = Math.sin((H * Math.PI) / 180) * C;
+  const l_ = L + 0.3963377774 * a + 0.2158037573 * b;
+  const m_ = L - 0.1055613458 * a - 0.0638541728 * b;
+  const s_ = L - 0.0894841775 * a - 1.291485548 * b;
+  const l = l_ * l_ * l_;
+  const m = m_ * m_ * m_;
+  const s = s_ * s_ * s_;
+  return [
+    4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+    -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+    -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s,
+  ].map(srgbEncode).join(",");
+}
+
+/** oklch() / hex / rgb() / hsl() → "r,g,b"：mdui 的颜色变量只接受这种形式 */
+export function toRgbTriplet(color) {
+  const v = String(color || "").trim().toLowerCase();
+  const oc = v.match(/^oklch\(\s*([\d.]+)%\s+([\d.]+)\s+(-?[\d.]+)/);
+  if (oc) return oklchTriplet(+oc[1], +oc[2], +oc[3]);
+  const hx = v.match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/);
+  if (hx) {
+    let h = hx[1];
+    if (h.length === 3) h = h.split("").map((c) => c + c).join("");
+    const n = parseInt(h, 16);
+    return `${(n >> 16) & 255},${(n >> 8) & 255},${n & 255}`;
+  }
+  const rg = v.match(/^rgba?\(?\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)/);
+  if (rg) return `${Math.round(+rg[1])},${Math.round(+rg[2])},${Math.round(+rg[3])}`;
+  const hs = v.match(/^hsla?\(?\s*(-?[\d.]+)[\s,]+([\d.]+)%?[\s,]+([\d.]+)%?/);
+  if (hs) {
+    const h = ((+hs[1] % 360) + 360) % 360;
+    const sa = clamp01(+hs[2] / 100);
+    const li = clamp01(+hs[3] / 100);
+    const c = (1 - Math.abs(2 * li - 1)) * sa;
+    const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+    const mm = li - c / 2;
+    const seg = h < 60 ? [c, x, 0] : h < 120 ? [x, c, 0] : h < 180 ? [0, c, x] : h < 240 ? [0, x, c] : h < 300 ? [x, 0, c] : [c, 0, x];
+    return seg.map((u) => Math.round((u + mm) * 255)).join(",");
+  }
+  return "0,0,0";
+}
+
+/**
+ * mdui token 桥：把我们的 M3 角色色 / 形状 / 动效映射给 mdui。
+ * 不桥接的话，mdui 组件会用它默认的紫色种子，与后台选的 theme.seed 完全脱节。
+ * mdui 的颜色变量形式是 `r,g,b` 三元组（配合它自己的 rgb(var(--x))），所以这里必须转换一次。
+ * 本函数只返回**变量声明**，供主题 CSS 拼进 :root 使用。
+ */
+export function mduiBridgeVars(s) {
+  const roles = colorRoles(s.get("theme.seed") || "#6750A4", s.get("theme.seed_dark"));
+  const num = (k, d = 0) => {
+    const n = Number(s.get(k));
+    return Number.isFinite(n) ? n : d;
+  };
+  const scale = Math.min(200, Math.max(40, num("theme.radius_scale", 100))) / 100;
+  const shape = shapeOf(s.get("theme.radius"));
+  const off = s.get("theme.motion") === "off";
+  const D = MOTION.durations;
+
+  /**
+   * 角色名映射：我们的 token 名与 mdui 的略有差异，且我们的 success/warning
+   * 系列在 mdui 里没有对应变量 —— 多余的变量没人消费，只白增体积，因此按白名单输出。
+   */
+  const MDUI_ROLE_ALIAS = { "surface-tint": "surface-tint-color" };
+  const MDUI_ROLES = new Set([
+    "background", "error", "error-container", "inverse-on-surface", "inverse-primary", "inverse-surface",
+    "on-background", "on-error", "on-error-container", "on-primary", "on-primary-container",
+    "on-secondary", "on-secondary-container", "on-surface", "on-surface-variant", "on-tertiary",
+    "on-tertiary-container", "outline", "outline-variant", "primary", "primary-container", "scrim",
+    "secondary", "secondary-container", "shadow", "surface", "surface-bright", "surface-container",
+    "surface-container-high", "surface-container-highest", "surface-container-low",
+    "surface-container-lowest", "surface-dim", "surface-tint-color", "surface-variant",
+    "tertiary", "tertiary-container",
+  ]);
+
+  const colors = [];
+  for (const [mode, map] of [["light", roles.light], ["dark", roles.dark]]) {
+    for (const [k, v] of Object.entries(map)) {
+      const role = MDUI_ROLE_ALIAS[k.replace(/_/g, "-")] || k.replace(/_/g, "-");
+      if (!MDUI_ROLES.has(role)) continue;
+      colors.push(`--mdui-color-${role}-${mode}: ${toRgbTriplet(v)};`);
+    }
+  }
+  const tokens = [
+    "--mdui-shape-corner-none: 0px;",
+    `--mdui-shape-corner-extra-small: ${(shape.xs * scale).toFixed(1)}px;`,
+    `--mdui-shape-corner-small: ${(shape.sm * scale).toFixed(1)}px;`,
+    `--mdui-shape-corner-medium: ${(shape.md * scale).toFixed(1)}px;`,
+    `--mdui-shape-corner-large: ${(shape.lg * scale).toFixed(1)}px;`,
+    `--mdui-shape-corner-extra-large: ${(shape.xl * scale).toFixed(1)}px;`,
+    `--mdui-shape-corner-full: ${(shape.xxl * scale).toFixed(1)}px;`,
+    `--mdui-motion-easing-standard: ${off ? "linear" : MOTION.standard};`,
+    `--mdui-motion-easing-emphasized: ${off ? "linear" : MOTION.emphasized};`,
+    `--mdui-motion-easing-emphasized-decelerate: ${off ? "linear" : MOTION.decelerate};`,
+    `--mdui-motion-easing-linear: ${off ? "linear" : MOTION.standard};`,
+    `--mdui-motion-duration-short4: ${off ? 0 : D.short4}ms;`,
+    `--mdui-motion-duration-medium2: ${off ? 0 : D.medium2}ms;`,
+    `--mdui-motion-duration-medium4: ${off ? 0 : D.medium2 * 2}ms;`,
+    `--mdui-motion-duration-long4: ${off ? 0 : D.long4}ms;`,
+  ];
+  return [...colors, ...tokens].join("\n  ");
+}
+
+/**
+ * 独立可用的 mdui 样式块：变量 + 未定义组件的闪烁兜底。
+ * 兜底只覆盖浮层类组件（对话框 / 菜单 / 抽屉 / 轻提示）—— 正文与卡片照常渲染，
+ * 否则会拖累无 JS 场景的可读性与 LCP。
+ */
+export function mduiBridgeCss(s) {
+  return `:root {\n  ${mduiBridgeVars(s)}\n}\nmdui-dialog:not(:defined), mdui-menu:not(:defined), mdui-navigation-drawer:not(:defined), mdui-snackbar:not(:defined) { visibility: hidden; }`;
+}
+
+/** 输出给前端 runtime 的配置摘要（仅 public 设置派生） */
 export function themeRuntimeConfig(s) {
   return {
     mode: s.get("theme.mode"),
@@ -289,6 +415,7 @@ export function themeRuntimeConfig(s) {
     bgRandom: s.bool("theme.bg_random"),
     sprite: "", // 由视图层注入（带内容指纹）
     iconStroke: Number(s.get("icon.strength")) || 1.8,
+    uiLib: s.get("theme.ui_lib") === "mdui" ? "mdui" : "nekolog",
     search: s.bool("site.search_enabled"),
     paths: { post: s.get("page.post_prefix"), notes: s.get("page.notes_path") },
   };

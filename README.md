@@ -186,3 +186,15 @@ geOne。
 - 主题当前内置一套 M3 Expressive（形状尺度取 M3 原值一半），未做第三方主题装载机制。
 - Makers 匿名预览（无账号 token 时）静态根没有 index.html，会被平台列成文件清单占掉 `/`；改用 Git 仓库部署并配置项目环境变量后正常，纯静态场景可用 `npm run export`
 - 未提供 Cloudflare Workers（isolates）运行时移植：核心依赖 `node:crypto` 的同步接口、`node:sqlite` 与 `node:fs`。要上 Workers 需把签名/口令散列改为 WebCrypto 异步、数据库换 D1、媒体换 R2 绑定；当前 Workers 场景建议按静态导出形态把内容放边缘、后端放 Vercel / EdgeOne。
+
+### 界面组件库（可选 MDUI 2.x）
+
+\`后台 → 外观 → 界面组件库\`（设置项 \`theme.ui_lib\`）可在 \`nekolog\`（内置自研 M3 Expressive 组件）与 \`mdui\`（MDUI 2.x，Material Design 3）之间切换。
+
+\`\`\`bash
+npm run ui    # esbuild 按需打包 → public/mdui.js (gzip≈36KB) + public/mdui.css (gzip≈3.5KB)
+\`\`\`
+
+- 全部自托管在 \`/_nk/\` 下，不引用 CDN、不引入图标字体（继续用内置 SVG 精灵）
+- 颜色/形状/动效通过 \`mduiBridgeVars()\` 桥接，仍由 \`theme.seed\` 等设置统一驱动
+- 表单控件保留原生 \`input\`textarea\`，确保无 JS 也能提交

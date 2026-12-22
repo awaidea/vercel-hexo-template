@@ -29,6 +29,8 @@ export function shell({ c, app, title, desc, canonical, body, extraHead = "", bo
   const mode = s.get("theme.mode") || "auto";
   const sprite = spriteHref(app, s);
   const fontCdn = String(s.get("theme.font_cdn") || "").trim();
+  const uiLib = s.get("theme.ui_lib") === "mdui" && app.assets?.has?.("mdui.js") ? "mdui" : "nekolog";
+  const mduiClass = uiLib !== "mdui" ? "" : mode === "dark" ? " mdui-theme-dark" : mode === "auto" ? " mdui-theme-auto" : "";
   const social = json(s.get("site.social"), []);
   const flags = json(s.get("adv.feature_flags"), []);
   const runtime = {
@@ -61,7 +63,7 @@ export function shell({ c, app, title, desc, canonical, body, extraHead = "", bo
   const logoDark = s.get("brand.logo_dark") || logo;
 
   return `<!doctype html>
-<html lang="${esc(info.language || "zh-CN")}" data-theme="${esc(mode === "auto" ? "" : mode)}" data-nekolog="${esc(app.product.version)}">
+<html lang="${esc(info.language || "zh-CN")}" data-theme="${esc(mode === "auto" ? "" : mode)}"${mduiClass ? ` class="${mduiClass.trim()}"` : ""} data-nekolog="${esc(app.product.version)}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -78,6 +80,7 @@ ${flags.includes("pwa") ? `<link rel="manifest" href="/manifest.webmanifest">` :
 ${fontCdn ? fontLinks(fontCdn) : ""}
 <link rel="preload" href="${escAttr(sprite)}" as="image" type="image/svg+xml">
 <style id="nk-theme">${app.theme.css()}</style>
+${uiLib === "mdui" ? `<link rel="stylesheet" href="${asset(app, "mdui.css")}">` : ""}
 <link rel="stylesheet" href="${asset(app, "site.css")}">
 ${extraHead}
 ${String(s.get("theme.head_extra") || "").trim()}
@@ -98,6 +101,7 @@ ${footer(c, app)}
 </div>
 ${s.get("layout.backtop") ? `<button class="nk-backtop" type="button" data-act="backtop" aria-label="返回顶部">${icon("keyboard_arrow_up")}</button>` : ""}
 <script>window.NEKOLOG = ${JSON.stringify(runtime).replace(/</g, "\\u003c")};</script>
+${uiLib === "mdui" ? `<script src="${asset(app, "mdui.js")}" type="module"></script>` : ""}
 <script src="${asset(app, "site.js")}" defer></script>
 ${s.get("comment.enabled") ? `<script src="${asset(app, "comments.js")}" defer></script>` : ""}
 ${externalComments(s)}

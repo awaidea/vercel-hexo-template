@@ -365,6 +365,19 @@ curl -H "Authorization: Bearer nlk_xxx" https://your.site/api/v1/posts?limit=5
 
 品牌资源（站点图标、Logo、头像、打赏二维码）依旧**不自动生成、不放占位图**，需在「外观 → 品牌图片」自行上传。
 
+## 界面组件库（MDUI 2.x）
+
+\`theme.ui_lib\` 决定控件外壳由谁提供，默认 \`nekolog\`（内置自研 M3 Expressive 组件）。切到 \`mdui\` 后：
+
+- 资源**全部自托管**：\`npm run ui\` 用 esbuild 从 \`src/ui/entry.js\` 打包所选组件，产出 \`public/mdui.js\`（gzip 约 36 KB）与 \`public/mdui.css\`（gzip 约 3.5 KB），经 \`/_nk/\` 分发；页面里不会出现 \`unpkg.com\` 等 CDN 引用。
+- 按需引入：只打 16 个组件（button / button-icon / card / dialog / divider / list / list-item / menu / menu-item / snackbar / linear-progress / tabs / tab / tab-panel / navigation-drawer + snackbar 函数），不是 46 个全量（全量 358 KB）。
+- 颜色/形状/动效由 \`mduiBridgeVars()\` 桥接：mdui 的颜色变量是 \`r,g,b\` 三元组，与我们的 OKLCH token 形式不同，因此做一次转换（往返偏差实测为 0）；只发 mdui 认识的 37 个角色，我们多出的 success / warning 角色不会写进 CSS。改 \`theme.seed\` 仍然全站生效。
+- **表单控件保持原生** \`input\`textarea\`：mdui 的自定义元素在 JS 到位前不渲染内容，用原生控件才能保证无 JS 也能提交、\`FormData\` 逻辑不变；mdui 只负责容器与交互外壳。
+- 暗色联动：\`theme.mode\` 会映射成 \`mdui-theme-dark\` / \`mdui-theme-auto\` 类（mdui 用类名而非 \`data-theme\`）。
+- 未定义兜底只覆盖浮层组件（dialog / menu / drawer / snackbar），正文与卡片照常渲染，避免拖累 LCP 与无 JS 可读性。
+
+已知取舍（来自 MDUI v2 现状，需知悉）：官方没有 SSR/hydration 文档；默认图标走 Google Fonts 的 Material Icons 字体，我们**不启用**（继续用内置 SVG 精灵，零外部字体）；v2 是经典 M3 而非 M3 Expressive，blob/leaf 形状靠 token 覆盖近似；作者已在开发基于 M3 Expressive 的 v3。已知缺陷可关注 #398（list-item / navigation-bar-item 键盘 Enter/Space 不触发）与 #424（\`tabindex\` 在 mdui-button 上失效）。
+
 ## 形状尺度
 
 圆角取 Material 3 原始尺度的一半（xs 7 / sm 10 / md 15 / lg 21 / xl 28 / xxl 36 px），按钮与芯片仍为胶囊形；\`icon.scale\` 与 \`theme.radius_scale\` 可在此基础上再缩放，\`theme.radius\` 决定形状族。低分辨率（≤900px）下导航与抽屉改为**文字靠左、图标靠右**，节省横向空间也更贴合单手阅读顺序。

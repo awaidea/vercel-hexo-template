@@ -27,6 +27,9 @@ const target = (() => {
 })();
 
 const STATIC_ASSETS = ["site.css", "site.js", "comments.js", "admin.css", "admin.js", "icons.svg"];
+// 由 npm run ui 生成，未生成时跳过（只有 theme.ui_lib=mdui 才会被引用）
+const OPTIONAL_ASSETS = ["mdui.css", "mdui.js"];
+const ALL_ASSETS = [...STATIC_ASSETS, ...OPTIONAL_ASSETS];
 const SRC_DIRS = ["core", "services", "views", "routes", "entries"];
 
 async function exists(p) {
@@ -45,10 +48,10 @@ async function main() {
   let bundled = false;
 
   // 1) 静态资源（两个平台都在静态根，边缘直出）
-  for (const name of STATIC_ASSETS) {
+  for (const name of [...STATIC_ASSETS, ...OPTIONAL_ASSETS]) {
     const from = join(root, "public", name);
     if (!(await exists(from))) {
-      missing.push(`public/${name}`);
+      if (!OPTIONAL_ASSETS.includes(name)) missing.push(`public/${name}`);
       continue;
     }
     await cp(from, join(out, "_nk", name));
@@ -211,7 +214,7 @@ async function main() {
   const files = await listFiles(out);
   console.log(`NekoLog 无服务器产物已就绪（target=${target}）：${out}`);
   console.log(`  文件 ${files.length} 个${copiedDeps ? "（含 node_modules）" : "（依赖由平台按 package.json 安装）"}`);
-  console.log(`  静态 /_nk/*：${STATIC_ASSETS.filter((n) => existsSync(join(out, "_nk", n))).join(", ")}`);
+  console.log(`  静态 /_nk/*：${ALL_ASSETS.filter((n) => existsSync(join(out, "_nk", n))).join(", ")}`);
   if (target === "makers") console.log(`  函数：cloud-functions/{index,[[default]]}.js${bundled ? "（已 bundle 为单文件，产物不含源码）" : "（含 lib 源码，建议改用 Git 仓库部署）"}`);
   else console.log("  函数：仓库根 api/index.js（源码经 functions.includeFiles 打入）");
 

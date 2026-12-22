@@ -43,6 +43,7 @@ export class Settings {
       NEKOLOG_DB_URL: "db.url",
       NEKOLOG_SECRET: "security.session_secret",
       NEKOLOG_SITE_URL: "site.url",
+      NEKOLOG_UI_LIB: "theme.ui_lib", // Serverless 下可用环境变量切界面库，无需进后台
       NEKOLOG_S3_BUCKET: "storage.bucket",
       NEKOLOG_S3_KEY: "storage.key",
       NEKOLOG_S3_SECRET: "storage.secret",

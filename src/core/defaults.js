@@ -72,6 +72,7 @@ export const FIELDS = [
   { key: "theme.glass", section: "appearance", label: "玻璃质感", type: "select", options: ["off", "soft", "strong"], default: "soft", public: true, help: "对导航栏、侧栏、卡片施加 backdrop-filter。关闭可提升滚动性能。" },
   { key: "theme.glass_opacity", section: "appearance", label: "面板透明度", type: "number", default: 78, min: 20, max: 100, public: true, help: "玻璃面板背景不透明度（%）。" },
   { key: "theme.glass_blur", section: "appearance", label: "面板模糊", type: "number", default: 18, min: 0, max: 40, public: true, help: "backdrop-filter blur 半径（px）。" },
+  { key: "theme.ui_lib", section: "appearance", label: "界面组件库", type: "select", options: ["nekolog", "mdui"], default: "nekolog", help: "nekolog = 内置自研 M3 Expressive 组件；mdui = 叠加 MDUI 2.x（Material You）组件外壳。两者共用同一套颜色/形状 token，资源全部自托管在 /_nk/ 下，不引用任何 CDN 与图标字体。" , public: true},
   { key: "theme.radius", section: "appearance", label: "圆角尺度", type: "select", options: ["sharp", "soft", "round", "expressive"], default: "expressive", public: true, help: "M3 Expressive 形状族：full / extra-large / 非对称花形。sharp 接近直角。" },
   { key: "theme.radius_scale", section: "appearance", label: "圆角缩放", type: "number", default: 100, min: 0, max: 200, public: true, help: "百分比，全局缩放形状 token。" },
   { key: "theme.motion", section: "appearance", label: "动效", type: "select", options: ["spring", "standard", "reduced", "off"], default: "spring", public: true, help: "spring 使用 Expressive 弹性缓动；reduced/off 尊重无障碍偏好并降低 GPU 开销。" },
