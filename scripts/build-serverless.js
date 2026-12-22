@@ -28,7 +28,7 @@ const target = (() => {
 
 const STATIC_ASSETS = ["site.css", "site.js", "comments.js", "admin.css", "admin.js", "icons.svg"];
 // 由 npm run ui 生成，未生成时跳过（只有 theme.ui_lib=mdui 才会被引用）
-const OPTIONAL_ASSETS = ["mdui.css", "mdui.js"];
+const OPTIONAL_ASSETS = ["mdui.css", "mdui.js", "admin-islands.js"];
 const ALL_ASSETS = [...STATIC_ASSETS, ...OPTIONAL_ASSETS];
 const SRC_DIRS = ["core", "services", "views", "routes", "entries"];
 

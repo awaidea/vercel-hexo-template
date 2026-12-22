@@ -10,6 +10,7 @@ import { docsPage, docsReference, integrationsPanel, settingsForm } from "../vie
 import { usersAdmin } from "../views/admin-content.js";
 import { importHexo } from "../services/importer.js";
 import { registerContent } from "./admin-content.js";
+import { registerAdminNext } from "./admin-next.js";
 import { icon } from "../views/icons.js";
 
 const SECTIONS_WITH_FORM = ["site", "appearance", "layout", "comment", "security", "integrations", "advanced"];
@@ -27,6 +28,7 @@ export function registerAdmin(app) {
   const base = () => app.settings.get("security.admin_path") || "/admin";
   // 只在配置的入口下注册；改名后旧入口彻底消失（权限始终由服务端校验，改名只是路径混淆）
   registerContent(app, base());
+  registerAdminNext(app);
 
   /* ---------------- 登录 / 登出 ---------------- */
   app.router.get(`${base()}/login`, async (c) => {

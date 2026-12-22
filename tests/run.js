@@ -18,6 +18,7 @@ await import("./04-deploy.test.js");
 await import("./05-qexo.test.js");
 await import("./06-serverless.test.js");
 await import("./07-live.test.js");
+await import("./08-ui.test.js");
 
 const arg = Object.fromEntries(process.argv.slice(2).map((a) => [a.replace(/^--/, "").split("=")[0], a.split("=")[1] === false ? true : a.split("=")[1]]));
 const cases = registry.filter((t) => !t.skip && (!arg.filter || t.name.includes(arg.filter)) && (!arg.only || t.file === arg.only));

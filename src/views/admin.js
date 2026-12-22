@@ -8,7 +8,7 @@ import { icon } from "./icons.js";
 
 export const ADMIN_CSS = "/_nk/admin.css";
 
-export function adminShell({ c, app, title, section, body, wide = false, tabs = null }) {
+export function adminShell({ c, app, title, section, body, wide = false, tabs = null, extraHead = "" }) {
   const uiLib = app.settings.get("theme.ui_lib") === "mdui" && app.assets?.has?.("mdui.js") ? "mdui" : "nekolog";
   const s = app.settings;
   const base = s.get("security.admin_path") || "/admin";
@@ -25,7 +25,7 @@ export function adminShell({ c, app, title, section, body, wide = false, tabs = 
 <style>${iconVars(s)}</style>
 ${uiLib === "mdui" ? `<link rel="stylesheet" href="${asset(app, "mdui.css")}">` : ""}
 <link rel="stylesheet" href="${asset(app, "admin.css")}">
-</head>
+${extraHead}</head>
 <script>window.__NK_SPRITE__="${spriteHref(app, s)}";</script>
 <body data-admin="${esc(section)}">
 <a class="skip" href="#main">跳到主内容</a>

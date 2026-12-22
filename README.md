@@ -198,3 +198,9 @@ npm run ui    # esbuild 按需打包 → public/mdui.js (gzip≈36KB) + public/m
 - 全部自托管在 \`/_nk/\` 下，不引用 CDN、不引入图标字体（继续用内置 SVG 精灵）
 - 颜色/形状/动效通过 \`mduiBridgeVars()\` 桥接，仍由 \`theme.seed\` 等设置统一驱动
 - 表单控件保留原生 \`input\`textarea\`，确保无 JS 也能提交
+
+### 混合 UI（mdui + MUI）
+
+- 前台：`theme.ui_lib=mdui`（或环境变量 `NEKOLOG_UI_LIB`）→ mdui 2.x 自定义元素，`npm run ui`，gzip ≈ 36.4 KB（js）+ 3.5 KB（css）
+- 后台：`/{admin}/next` 实验页 → MUI 9（React 19 + Emotion）服务端渲染 + 客户端 hydration，`npm run islands`，gzip ≈ 120 KB
+- 两侧共用 `theme.seed` 推导的配色与圆角；MUI 页面每行操作都是真实 `form POST` + CSRF，禁 JS 仍可审核；依赖缺失或 `?fallback=1` 自动退回原评论页

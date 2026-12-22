@@ -8,7 +8,7 @@ import { dirname, extname, join, resolve } from "node:path";
 import { getApp } from "../core/app.js";
 import { writeZip } from "./importer.js";
 
-const ASSETS = ["site.css", "site.js", "comments.js", "mdui.css", "mdui.js"];
+const ASSETS = ["site.css", "site.js", "comments.js", "mdui.css", "mdui.js", "admin-islands.js"];
 
 /** 内部请求：借用真实 dispatch 管线渲染，避免导出器与路由实现漂移 */
 async function render(app, path) {
@@ -151,7 +151,7 @@ export async function exportStatic(app, opt = {}) {
     const buf = await readFile(join(publicRoot, a)).catch(() => null);
     if (!buf) {
       // mdui 资源由 npm run ui 生成，未启用 UI 库时可以不存在
-      if (!a.startsWith("mdui.")) errors.push(`缺少资源 ${a}`);
+      if (!a.startsWith("mdui.") && a !== "admin-islands.js") errors.push(`缺少资源 ${a}`);
       continue;
     }
     files.push({ name: `_nk/${a}`, buffer: buf });

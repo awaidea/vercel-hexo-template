@@ -11,7 +11,7 @@ import { createDb, dialectOf, migrate } from "./db.js";
 import { Settings, siteInfo } from "./settings.js";
 import { Store } from "./models.js";
 import { Auth } from "./auth.js";
-import { buildThemeCss, themeRoles, themeRuntimeConfig } from "./theme.js";
+import { buildThemeCss, themeRoles, themeRuntimeConfig, shapeOf } from "./theme.js";
 import { PRODUCT } from "./defaults.js";
 
 import { Cache } from "../services/cache.js";
@@ -181,6 +181,14 @@ export async function createApp(opts = {}) {
       runtime: () => themeRuntimeConfig(settings),
     },
     info: () => siteInfo(settings),
+    uiShape: () => {
+      // 供 MUI 主题读取真实圆角数值（我们对外暴露的是带尺度的 CSS 字符串）
+      const scale = Math.min(2, Math.max(0.4, (Number(settings.get("theme.radius_scale")) || 100) / 100));
+      const base = shapeOf(settings.get("theme.radius"));
+      const out = {};
+      for (const [k, v] of Object.entries(base)) out[k] = k === "full" ? v : v * 0.5 * scale;
+      return out;
+    },
     /** 站内导航一律用“根相对路径”：站点可能挂在子路径、换域名或使用预览域名，
         把 site.url 拼进 href 会让所有链接跳到配置里那个域名。对外用途（canonical /
         og / rss / sitemap / 分享 / 订阅）才使用 postUrl 这类绝对地址。 */

@@ -13,7 +13,7 @@
     "start": "node server.js",
     "test": "node tests/run.js",
     "test:verbose": "node tests/run.js --verbose",
-    "build": "npm run icons && npm run ui && npm run build:serverless",
+    "build": "npm run icons && npm run ui && npm run islands && npm run build:serverless",
     "export": "npm run icons && npm run ui && node scripts/export-static.js",
     "db:migrate": "node scripts/migrate.js",
     "db:sql": "node scripts/migrate.js sql",
@@ -23,7 +23,8 @@
     "build:serverless": "node scripts/build-serverless.js",
     "deploy:edgeone:anon": "npx --yes edgeone@latest makers deploy --anonymous --skip-ai-gateway-sync --json",
     "build:serverless:vercel": "node scripts/build-serverless.js --target=vercel",
-    "ui": "node scripts/build-ui.js"
+    "ui": "node scripts/build-ui.js",
+    "islands": "node scripts/build-islands.js"
   },
   "dependencies": {
     "js-yaml": "^4.1.0",
@@ -37,7 +38,13 @@
     "pg": "^8.13.0"
   },
   "devDependencies": {
+    "@emotion/react": "^11.14.0",
+    "@emotion/server": "^11.11.0",
+    "@emotion/styled": "^11.14.1",
+    "@mui/material": "^9.6.0",
     "esbuild": "^0.25.0",
-    "mdui": "^2.1.5"
+    "mdui": "^2.1.5",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   }
 }

@@ -370,7 +370,7 @@ await suite("serverless / 产物", () => {
       ok(!files.some((f) => f.startsWith("public/")), "不应原样搬运 public 目录");
       // 静态资源：site/comments/admin 的 css+js、图标精灵，外加自托管的 mdui 两份
       const nks = files.filter((f) => f.startsWith("_nk/")).map((f) => f.split("/")[1]).sort();
-      eq(nks.join(","), "admin.css,admin.js,comments.js,icons.svg,mdui.css,mdui.js,site.css,site.js", "静态资源清单不符");
+      eq(nks.join(","), "admin-islands.js,admin.css,admin.js,comments.js,icons.svg,mdui.css,mdui.js,site.css,site.js", "静态资源清单不符");
       ok(!files.includes("server.js"), "入口是函数而非监听端口");
     } finally {
       await rm(out, { recursive: true, force: true });

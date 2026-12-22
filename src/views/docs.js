@@ -378,6 +378,16 @@ curl -H "Authorization: Bearer nlk_xxx" https://your.site/api/v1/posts?limit=5
 
 已知取舍（来自 MDUI v2 现状，需知悉）：官方没有 SSR/hydration 文档；默认图标走 Google Fonts 的 Material Icons 字体，我们**不启用**（继续用内置 SVG 精灵，零外部字体）；v2 是经典 M3 而非 M3 Expressive，blob/leaf 形状靠 token 覆盖近似；作者已在开发基于 M3 Expressive 的 v3。已知缺陷可关注 #398（list-item / navigation-bar-item 键盘 Enter/Space 不触发）与 #424（\`tabindex\` 在 mdui-button 上失效）。
 
+## 混合 UI：mdui 在外、MUI 在后台
+
+两套库各司其职，**颜色只有一个真源** \`theme.seed\`：
+
+- **前台（公开页）→ mdui 2.x**：Lit 自定义元素，写在服务端 HTML 里即可，无框架运行时；\`npm run ui\` 产 \`public/mdui.js\`（gzip 36.4 KB）与 \`public/mdui.css\`（gzip 3.5 KB）。开关 \`theme.ui_lib\`（或环境变量 \`NEKOLOG_UI_LIB\`）。
+- **后台（重交互）→ MUI 9（React 19 + Emotion）**：实验页 \`/{admin}/next\` 用 MUI 的 Table / Chip / Button 渲染评论审核，**服务端 renderToString + 关键样式内联**，客户端只做 hydration（\`npm run islands\` → \`public/admin-islands.js\`，gzip 120 KB）。
+- 两侧取色都从 \`colorRoles()\` 推导：mdui 走 \`mduiBridgeVars()\`（\`r,g,b\` 三元组），MUI 走 \`muiThemeOptions()\`（\`palette.primary.main\` 等）。改种子色两边同时变，不会出现「换库换色」。
+- 约束与降级：MUI 岛每行操作都是真实 \`form POST\` + CSRF，**禁用 JS 也能审核**；\`?fallback=1\` 或 react/@mui 缺失时自动退回原评论页，不会 500；hydration 复用同一 \`@emotion/cache\` key 与主题选项，样式只内联一份。
+- 已知代价：MUI 客户端包明显大于 mdui（120 KB vs 36 KB gzip），所以只在后台表格类页面启用；mdui 的已知缺陷见上节（#398 键盘、#424 tabindex）。
+
 ## 形状尺度
 
 圆角取 Material 3 原始尺度的一半（xs 7 / sm 10 / md 15 / lg 21 / xl 28 / xxl 36 px），按钮与芯片仍为胶囊形；\`icon.scale\` 与 \`theme.radius_scale\` 可在此基础上再缩放，\`theme.radius\` 决定形状族。低分辨率（≤900px）下导航与抽屉改为**文字靠左、图标靠右**，节省横向空间也更贴合单手阅读顺序。

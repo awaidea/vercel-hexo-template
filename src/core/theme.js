@@ -155,7 +155,7 @@ const SHAPES = {
   round: { xs: 12, sm: 18, md: 26, lg: 34, xl: 44, xxl: 56, full: 999 },
   expressive: { xs: 14, sm: 20, md: 30, lg: 42, xl: 56, xxl: 72, full: 999 },
 };
-const shapeOf = (family) => {
+export const shapeOf = (family) => {
   const base = SHAPES[family] || SHAPES.expressive;
   const out = {};
   for (const [k, v] of Object.entries(base)) out[k] = k === "full" ? v : v * HALF;

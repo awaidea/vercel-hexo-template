@@ -180,8 +180,8 @@ export function commentsAdmin({ app, items, counts, filter }) {
   const base = app.settings.get("security.admin_path") || "/admin";
   const tabs = ["pending", "approved", "spam", "junk", "any"].map((k) => ({ k, label: { pending: "待审", approved: "已通过", spam: "垃圾", junk: "丢弃", any: "全部" }[k], n: counts[k] ?? 0 }));
   return `<div class="tabbar">${tabs
-    .map((t) => `<a class="${filter === t.k ? "on" : ""}" href="${escAttr(base)}/comments?status=${t.k}">${esc(t.label)}<i>${t.n}</i></a>`)
-    .join("")}</div>
+    .map((t) => `<a class="${filter === t.k ? "on" : ""}" href="${escAttr(base)}/comments?status=${escAttr(t.k)}">${esc(t.label)}<i>${Number(counts[t.k] ?? 0)}</i></a>`)
+    .join("")}<a class="chip" href="${escAttr(base)}/next">MUI 实验页</a></div>
   ${items.length ? `<ul class="cmt-admin">${items
     .map(
       (x) => `<li class="st-${esc(x.status)}">
