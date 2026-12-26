@@ -171,14 +171,14 @@ async function main() {
       cfg.outputDirectory = "./";
       await writeFile(join(out, "edgeone.json"), JSON.stringify(cfg, null, 2) + "\n", "utf8");
     }
-    // 默认按官方模板布局：函数在项目根 cloud-functions/，静态输出只含资源。
-    // 需要"直接上传整个产物目录"时设 NEKOLOG_INLINE_FUNCTIONS=1，把单文件 bundle 也放进静态输出。
-    if (process.env.NEKOLOG_INLINE_FUNCTIONS === "1") {
-      await mkdir(join(out, "cloud-functions"), { recursive: true });
-      for (const f of ["index.js", "[[default]].js"]) {
-        if (await exists(join(fns, f))) await cp(join(fns, f), join(out, "cloud-functions", f));
-      }
+    // 函数入口必须始终进入 dist：我们部署时上传的就是这个目录。
+    // 以前这里由 NEKOLOG_INLINE_FUNCTIONS=1 控制，漏传该变量就会产出一份
+    // 「只有静态资源、没有函数」的包，平台侧表现为全站 404，而构建却是 0 退出码。
+    await mkdir(join(out, "cloud-functions"), { recursive: true });
+    for (const f of ["index.js", "[[default]].js"]) {
+      if (await exists(join(fns, f))) await cp(join(fns, f), join(out, "cloud-functions", f));
     }
+
   } else if (target === "vercel") {
     // 3) Vercel：静态输出只有资源；函数由仓库根 api/ + functions.includeFiles 携带源码
     const check = join(root, "api", "index.js");
@@ -265,7 +265,16 @@ async function main() {
     }
   }
 
-  if (missing.length) {
+  // 结构性校验：没有函数入口就不要产出“看起来成功”的部署包
+  if (target === "makers") {
+    for (const f of ["index.js", "[[default]].js"]) {
+      if (!(await exists(join(out, "cloud-functions", f)))) {
+        missing.push(`dist/cloud-functions/${f}`);
+      }
+    }
+  }
+
+    if (missing.length) {
     console.log(`  ⚠ 缺失：${missing.join(", ")}`);
     process.exitCode = 1;
   }

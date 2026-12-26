@@ -286,7 +286,10 @@ await suite("serverless / 产物", () => {
       const files = await flatten(out);
       // 关键：产物里不得有源码目录，否则"直接上传"会连源码一起静态暴露
       ok(!files.some((f) => f.startsWith("src/")), "产物不应包含 src/");
-      ok(!files.some((f) => f.startsWith("cloud-functions/")), "默认产物不应内联函数（用 NEKOLOG_INLINE_FUNCTIONS=1 开启）");
+      // 反向锁死：部署上传的就是 dist，缺函数入口会让平台表现成全站 404，
+      // 而构建仍然是 0 退出码。因此函数入口必须无条件出现在产物里。
+      ok(files.includes("cloud-functions/[[default]].js"), "产物必须含 catch-all 函数入口");
+      ok(files.includes("cloud-functions/index.js"), "产物必须含根路径函数入口");
       ok(!files.some((f) => /\/(core|services|views|routes)\//.test(f)), "不应出现源码子目录");
       const bundled = await readFile(join(ROOT, ".build-functions", "[[default]].js"), "utf8").catch(() => "");
       has(bundled, "NekoLog cloud function bundle");
