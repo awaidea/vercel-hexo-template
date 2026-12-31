@@ -2,7 +2,7 @@
 date: '2026-12-31T23:26:59.327627+08:00'
 excerpt: '...'
 title: WindFlame Branch维护通告
-updated: '2026-12-31T23:47:37.066+08:00'
+updated: '2026-12-31T23:49:56.590+08:00'
 ---
 # 从 EdgeCat Network 迁移到 WindFlame
 
@@ -34,9 +34,15 @@ updated: '2026-12-31T23:47:37.066+08:00'
 <div class="mdui-progress">   <div class="mdui-progress-indeterminate"></div> </div>
 
 
-### 博客重构
+### 博客重构 NekoLog
 
 状态：测试中
 
 
 <div class="mdui-progress">   <div class="mdui-progress-determinate" style="width: 80%;"></div> </div>
+
+### 主站重构 WindFlame
+
+状态：造轮子中
+
+<div class="mdui-progress">   <div class="mdui-progress-determinate" style="width: 50%;"></div> </div>
