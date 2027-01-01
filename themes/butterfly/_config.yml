@@ -1046,7 +1046,6 @@ feed:
 inject:
   head:
     # - <link rel="stylesheet" href="/xxx.css">
-    - <link rel="stylesheet" href="https://unpkg.com/mdui@1.0.2/dist/css/mdui.min.css">
     - <link rel="stylesheet" href="/css/custom.css">
     - <link rel="stylesheet" href="https://cdn.staticfile.org/lxgw-wenkai-screen-webfont/1.7.0/style.css" media="print" onload="this.media='all'">
     - <link rel="stylesheet" href="//at.alicdn.com/t/c/font_4979438_234i5brmhwh.css">
@@ -1057,8 +1056,6 @@ inject:
     - <script src="https://unpkg.com/mdui@1.0.2/dist/js/mdui.min.js"></script>
     - <script defer src="/live2d-widget/autoload.js"></script>
     - <script src="https://fastly.jsdelivr.net/npm/live2d-widgets@1.0.0-rc.6/dist/autoload.js"></script>
-    - <script src="https://yremp.live/wp-content/uploads/resource/js/sakura.js"></script>
-
 # CDN Settings
 # Don't modify the following settings unless you know how they work
 CDN:
