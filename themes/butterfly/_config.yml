@@ -25,7 +25,7 @@ menu:
     Times: /times/ || ec shequzhongxin
   Link: /link/ || ec lianjiepinjie1
   About: /about/ || ec aixin
-  Migration: /migration/ || ec aixin
+  Migration: /migration || ec aixin
 
 # --------------------------------------
 # Code Blocks Settings
