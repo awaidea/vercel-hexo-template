@@ -1,21 +1,25 @@
 ---
 date: '2025-07-06T01:58:55+08:00'
-excerpt: ''
+excerpt: '...'
 title: 关于
 type: about
-updated: '2026-06-24T10:53:58.099+08:00'
+updated: '2027-01-02T16:53:06.665+08:00'
 ---
-您好，来自![IP](https://tool.lu/netcard/)
+> **所有猫死后都会穿过彩虹桥。目的地是乌托邦。每只猫都会成为模因（猫因）**
+>
+> *All the cats cross the rainbow bridge after death. The destination is a utopia. Every cat will be meme*
+>
+> ------ #Everyday One Cat
 
 # 关于
 
-**EdgeCat**
-*说时依旧,有泪如倾*
+**Windemon**
+So stay alive,bravely
 
 ## 简单介绍
 
-一个初中生，性别男，出生于2011年8月19日。
-出生在四川省，成都市，温江区（一个Chengduer没问题吧()
+一个~~初中生~~ 高中生（居然走成指标到校了！！！），性别男，出生于2011年8月19日。
+出生在四川省，成都市，温江区（一个Chengduer没问题吧…
 
 ## 兴趣
 
@@ -33,7 +37,7 @@ updated: '2026-06-24T10:53:58.099+08:00'
 
 - EdgeCat's Blog(本站)
 - [EdgeCat个人主页](https://catp.cc)
-- [EdgeCat 碎碎念](https://my.catp.cc)
+- ~~[EdgeCat 碎碎念](https://my.catp.cc)~~ (Sunset）
 - ~~[EdgeCat API](https://api.catp.cc)(403属正常现象，因为没写index.php)~~（停止运营）
 - ~~[LandiCraft社区](https://landicraft.flarum.cloud)(功能足够多，但人气低破宇宙)~~（停止运营）
 - [ReMoe社区](https://loveluoli.flarum.cloud)
