@@ -3,7 +3,7 @@ date: '2025-07-06T01:58:55+08:00'
 excerpt: '...'
 title: 关于
 type: about
-updated: '2027-01-02T16:53:06.665+08:00'
+updated: '2027-01-02T16:55:01.975+08:00'
 ---
 > **所有猫死后都会穿过彩虹桥。目的地是乌托邦。每只猫都会成为模因（猫因）**
 >
@@ -41,10 +41,10 @@ So stay alive,bravely
 - ~~[EdgeCat API](https://api.catp.cc)(403属正常现象，因为没写index.php)~~（停止运营）
 - ~~[LandiCraft社区](https://landicraft.flarum.cloud)(功能足够多，但人气低破宇宙)~~（停止运营）
 - [ReMoe社区](https://loveluoli.flarum.cloud)
-- [MoePic](https://loveluoli.me)(静默管理，仅保证现有图片可用，不再开放上传)
+- ~~[MoePic](https://loveluoli.me)(静默管理，仅保证现有图片可用，不再开放上传)~~ （再见）
 - MSTC V4(延误，发车时间待定)
 - ~~CutureWorld~~(已再见)
-- 敬请期待
+- 即将进行的WindFlame，[戳我>_<](https://blog.catp.cc/migration)
 
 ## 与我连接
 
